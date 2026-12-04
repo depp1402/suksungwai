@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>สุขสูงวัย · ระบบดูแลผู้สูงอายุ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Prompt:wght@500;600&family=Sarabun:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<link rel="stylesheet" href="./styles.css">
+<script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+</head>
+<body>
+<div class="app-shell">
+  <div id="demo-banner"></div>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon" id="brand-icon">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20s-7.5-4.6-9.2-9.3A5 5 0 0 1 12 6.5a5 5 0 0 1 9.2 4.2C19.5 15.4 12 20 12 20z"/></svg>
+      </div>
+      <div>
+        <div class="brand-title">สุขสูงวัย</div>
+        <div class="brand-sub" id="brand-sub">กำลังโหลด...</div>
+      </div>
+    </div>
+    <button type="button" class="btn btn-sec btn-sm" id="btn-close-top" style="min-height:40px;padding:0 12px;font-size:15px">ปิด</button>
+  </header>
+  <div id="demo-nav"></div>
+  <main id="app" aria-live="polite"><p class="sub">กำลังเปิดระบบ...</p></main>
+</div>
+
+<script src="./config.js"></script>
+<script src="./api.js"></script>
+<script src="./views/register.js"></script>
+<script src="./views/meds.js"></script>
+<script src="./views/health.js"></script>
+<script src="./views/contents.js"></script>
+<script src="./views/carelinks.js"></script>
+<script src="./views/cga.js"></script>
+<script src="./views/gis.js"></script>
+<script src="./views/careplan.js"></script>
+<script>
+(async function boot() {
+  const { DEMO, call, esc, getDemoRole, setDemoRole, resetDemo } = window.OnjaiAPI;
+  const app = document.getElementById('app');
+  const qs = new URLSearchParams(location.search);
+  let currentPage = qs.get('page') || (DEMO ? 'cga' : 'register');
+  let currentParams = { pid: qs.get('pid') || '' };
+  let ctx = { me: null, elders: [], config: null, params: currentParams, navigate };
+
+  const PAGES = [
+    { id: 'register', label: 'ลงทะเบียน', role: 'all' },
+    { id: 'meds', label: 'ยาของฉัน', role: 'elder' },
+    { id: 'health', label: 'สมุดสุขภาพ', role: 'elder' },
+    { id: 'carelinks', label: 'รายชื่อดูแล', role: 'carer' },
+    { id: 'cga', label: 'ประเมิน CGA', role: 'carer' },
+    { id: 'gis', label: 'แผนที่ GIS', role: 'carer' },
+    { id: 'careplan', label: 'แผนดูแล/เยี่ยมบ้าน', role: 'carer' },
+    { id: 'contents', label: 'คลังความรู้', role: 'all' }
+  ];
+
+  function renderDemoChrome() {
+    if (!DEMO) return;
+    const role = getDemoRole();
+    document.getElementById('demo-banner').innerHTML = `<div class="demo-bar">
+      <span><b>โหมดทดลอง (Demo):</b> ข้อมูลจำลองบันทึกในเครื่อง</span>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button type="button" class="demo-chip ${role === 'elder' ? 'active' : ''}" id="sw-elder">มุมมองผู้สูงอายุ</button>
+        <button type="button" class="demo-chip carer ${role === 'carer' ? 'active' : ''}" id="sw-carer">มุมมอง อสม./ผู้ดูแล</button>
+        <a href="./dashboard.html" class="demo-chip">Dashboard เจ้าหน้าที่ ↗</a>
+        <button type="button" class="demo-chip" id="btn-reset-demo">รีเซ็ตข้อมูล</button>
+      </div>
+    </div>`;
+    document.getElementById('demo-nav').innerHTML = `<nav class="demo-nav">
+      ${PAGES.map(p => `<button type="button" class="demo-chip ${p.role === 'carer' ? 'carer' : ''} ${currentPage === p.id ? 'active' : ''}" data-nav="${p.id}">${p.label}</button>`).join('')}
+    </nav>`;
+
+    document.getElementById('sw-elder').onclick = async () => { setDemoRole('elder'); await loadMe(); navigate('meds'); };
+    document.getElementById('sw-carer').onclick = async () => { setDemoRole('carer'); await loadMe(); navigate('cga'); };
+    document.getElementById('btn-reset-demo').onclick = resetDemo;
+    document.querySelectorAll('[data-nav]').forEach(b => b.onclick = () => navigate(b.dataset.nav));
+  }
+
+  async function loadMe() {
+    const res = await call('me', {});
+    if (res.ok) {
+      ctx.config = res.config || {};
+      ctx.me = res.registered ? res.me : null;
+      ctx.elders = res.elders || [];
+    } else {
+      const cfg = await call('getConfig', {});
+      ctx.config = cfg.ok ? cfg : {};
+    }
+    const isCarer = ctx.me && ctx.me.role !== 'elder';
+    document.getElementById('brand-icon').className = 'brand-icon' + (isCarer ? ' carer' : '');
+    document.getElementById('brand-sub').textContent = ctx.me
+      ? `${ctx.me.name} (${ctx.me.code})`
+      : (ctx.config && ctx.config.settings && ctx.config.settings.org_name) || 'ระบบดูแลผู้สูงอายุ';
+  }
+
+  async function navigate(page, params) {
+    currentPage = page;
+    currentParams = params || {};
+    ctx.params = currentParams;
+    if (!DEMO && !ctx.me && page !== 'register' && page !== 'contents') {
+      currentPage = 'register';
+    }
+    renderDemoChrome();
+    const viewFn = window.OnjaiViews[currentPage] || window.OnjaiViews.register;
+    app.innerHTML = '';
+    await viewFn(app, ctx);
+  }
+
+  document.getElementById('btn-close-top').onclick = () => {
+    if (!DEMO && typeof liff !== 'undefined' && liff.isInClient()) liff.closeWindow();
+    else if (DEMO) location.href = './dashboard.html';
+    else window.close();
+  };
+
+  try {
+    if (!DEMO) {
+      await liff.init({ liffId: window.ONJAI_CONFIG.LIFF_ID });
+      if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
+    }
+    await loadMe();
+    await navigate(currentPage, currentParams);
+  } catch (e) {
+    app.innerHTML = `<div class="card-alert"><h2>เปิดหน้าเว็บไม่สำเร็จ</h2><p class="small" style="margin-top:6px">${esc(e.message || e)}</p></div>`;
+  }
+})();
+</script>
+</body>
+</html>

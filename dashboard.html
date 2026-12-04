@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard เจ้าหน้าที่ · สุขสูงวัย</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Prompt:wght@500;600&family=Sarabun:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<link rel="stylesheet" href="./styles.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+</head>
+<body>
+<div class="dash-shell" id="dash-app"></div>
+
+<script src="./config.js"></script>
+<script src="./api.js"></script>
+<script>
+(function () {
+  const { DEMO, call, esc, thaiDate, calcAge, adlBadge } = window.OnjaiAPI;
+  const root = document.getElementById('dash-app');
+  let pin = sessionStorage.getItem('onjai_dash_pin') || (DEMO ? '123456' : '');
+  let state = { data: null, vFilter: 'ทั้งหมด', gFilter: 'ทั้งหมด', onlyOverdue: false, q: '', err: '' };
+  let map = null, layerGroup = null;
+
+  function renderLogin() {
+    root.innerHTML = `<div style="max-width:420px;margin:60px auto" class="card stack">
+      <h1>Dashboard เจ้าหน้าที่</h1>
+      <p class="sub">สุขสูงวัย · เข้าสู่ระบบด้วยรหัส PIN เจ้าหน้าที่</p>
+      ${DEMO ? '<div class="ok-msg">โหมดทดลอง: ใช้รหัส PIN <b>123456</b></div>' : ''}
+      <div class="field"><label for="d-pin">รหัส PIN เจ้าหน้าที่</label><input id="d-pin" type="password" inputmode="numeric" value="${esc(pin)}" placeholder="กรอกรหัส PIN"></div>
+      ${state.err ? `<p class="err">${esc(state.err)}</p>` : ''}
+      <button type="button" class="btn btn-carer btn-full" id="d-login">เข้าสู่ระบบ</button>
+      <a href="./index.html" class="btn btn-sec btn-full">กลับไปหน้า LIFF</a>
+    </div>`;
+    root.querySelector('#d-login').onclick = async () => {
+      pin = root.querySelector('#d-pin').value.trim();
+      await loadDashboard();
+    };
+  }
+
+  async function loadDashboard() {
+    root.innerHTML = '<p class="sub" style="padding:40px;text-align:center">กำลังโหลดข้อมูล Dashboard...</p>';
+    const res = await call('dashboardSummary', { pin });
+    if (!res.ok) {
+      state.err = res.error || 'เข้าสู่ระบบไม่สำเร็จ';
+      sessionStorage.removeItem('onjai_dash_pin');
+      return renderLogin();
+    }
+    sessionStorage.setItem('onjai_dash_pin', pin);
+    state.data = res;
+    state.err = '';
+    render();
+  }
+
+  function filteredPersons() {
+    return (state.data.persons || []).filter(p => {
+      if (state.vFilter !== 'ทั้งหมด' && p.village !== state.vFilter) return false;
+      if (state.gFilter !== 'ทั้งหมด' && (p.adl_group || 'ยังไม่ประเมิน') !== state.gFilter) return false;
+      if (state.onlyOverdue && !p.overdue_cga) return false;
+      if (state.q && !(String(p.name) + ' ' + String(p.person_id) + ' ' + String(p.village) + ' ' + String(p.diseases)).toLowerCase().includes(state.q.toLowerCase())) return false;
+      return true;
+    });
+  }
+
+  function exportCsv(deidentified) {
+    const list = filteredPersons();
+    const headers = deidentified
+      ? ['person_id', 'age', 'gender', 'village', 'diseases', 'right', 'adl_score', 'adl_group', 'next_cga_date', 'overdue_cga', 'open_plans', 'last_checkin_val']
+      : ['person_id', 'name', 'age', 'gender', 'phone', 'village', 'house', 'lat', 'lng', 'diseases', 'right', 'adl_score', 'adl_group', 'next_cga_date', 'overdue_cga', 'open_plans', 'last_checkin_at', 'last_checkin_val'];
+    const csvRows = [headers.join(',')];
+    list.forEach(p => {
+      const rowObj = Object.assign({}, p, { age: calcAge(p.dob) });
+      csvRows.push(headers.map(h => '"' + String(rowObj[h] == null ? '' : rowObj[h]).replace(/"/g, '""') + '"').join(','));
+    });
+    // ใส่ UTF-8 BOM เพื่อให้เปิดภาษาไทยใน Microsoft Excel ได้ถูกต้องทันที
+    const blob = new Blob(['\uFEFF' + csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = (deidentified ? 'onjai_research_deidentified_' : 'onjai_elders_') + new Date().toISOString().slice(0, 10) + '.csv';
+    a.click();
+  }
+
+  function render() {
+    const d = state.data, c = d.counts, list = filteredPersons();
+    root.innerHTML = `<div class="stack">
+      <div class="row-between" style="flex-wrap:wrap">
+        <div>
+          <h1>Dashboard เจ้าหน้าที่ · ${esc(d.org_name)}</h1>
+          <p class="sub">ภาพรวมผู้สูงอายุ แผนที่ GIS รายชื่อถึงรอบประเมิน CGA และส่งออก Excel (CSV)</p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <a href="./index.html" class="btn btn-sec btn-sm">เปิดหน้า LIFF</a>
+          <button type="button" class="btn btn-pri btn-sm" id="exp-full">ส่งออก Excel (CSV)</button>
+          <button type="button" class="btn btn-carer btn-sm" id="exp-research" title="ตัดชื่อ เบอร์โทร และพิกัดบ้านออก ตามหลัก PDPA/จริยธรรมวิจัย">ส่งออกเพื่อวิจัย (ไม่ระบุตัวตน)</button>
+          <button type="button" class="btn btn-sec btn-sm" id="d-refresh">รีเฟรช</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card"><span class="small">ผู้สูงอายุทั้งหมด</span><span class="kpi-val">${c.total}</span><span class="small">อสม./ผู้ดูแล ${c.carers} คน</span></div>
+        <div class="kpi-card" style="border-top:4px solid var(--adl-social)"><span class="small">ติดสังคม (ADL 12–20)</span><span class="kpi-val" style="color:var(--adl-social)">${c.social}</span></div>
+        <div class="kpi-card" style="border-top:4px solid var(--adl-home)"><span class="small">ติดบ้าน (ADL 5–11)</span><span class="kpi-val" style="color:var(--adl-home)">${c.home}</span></div>
+        <div class="kpi-card" style="border-top:4px solid var(--adl-bed)"><span class="small">ติดเตียง (ADL 0–4)</span><span class="kpi-val" style="color:var(--adl-bed)">${c.bedridden}</span></div>
+        <div class="kpi-card" style="border-top:4px solid #D97706"><span class="small">ถึงรอบ/ยังไม่ประเมิน CGA</span><span class="kpi-val" style="color:#B45309">${c.overdue}</span></div>
+      </div>
+
+      <div class="card" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+        <input id="f-q" type="text" value="${esc(state.q)}" placeholder="ค้นหาชื่อ, รหัส UJ-, โรคประจำตัว..." style="flex:2;min-width:200px;min-height:46px;font-size:16px">
+        <select id="f-v" style="flex:1;min-width:160px;min-height:46px;font-size:16px">
+          <option value="ทั้งหมด">ทุกหมู่บ้าน</option>
+          ${(d.villages || []).map(v => `<option value="${esc(v)}" ${v === state.vFilter ? 'selected' : ''}>${esc(v)}</option>`).join('')}
+        </select>
+        <select id="f-g" style="flex:1;min-width:150px;min-height:46px;font-size:16px">
+          ${['ทั้งหมด', 'ติดเตียง', 'ติดบ้าน', 'ติดสังคม', 'ยังไม่ประเมิน'].map(g => `<option value="${g}" ${g === state.gFilter ? 'selected' : ''}>กลุ่ม: ${g}</option>`).join('')}
+        </select>
+        <label style="display:flex;align-items:center;gap:6px;font-weight:600;font-size:15px;cursor:pointer">
+          <input type="checkbox" id="f-over" ${state.onlyOverdue ? 'checked' : ''} style="width:20px;height:20px"> เฉพาะถึงรอบประเมิน CGA
+        </label>
+      </div>
+
+      <div class="dash-grid">
+        <div class="card stack-sm">
+          <div class="row-between">
+            <h2>แผนที่ GIS ชุมชน (${list.length} คน)</h2>
+            <span class="small">สีฟ้าโปร่งแสง = พื้นที่เสี่ยงน้ำท่วม</span>
+          </div>
+          <div id="dash-map" class="map-box" style="height:440px"></div>
+        </div>
+
+        <div class="stack">
+          <div class="card stack-sm">
+            <h2>แจ้งเตือนขอความช่วยเหลือ (SOS) ล่าสุด</h2>
+            ${(c.sosRecent && c.sosRecent.length) ? c.sosRecent.map(s => `<div class="kv-row">
+              <div><b>${esc(s.person_id)}</b> · ${esc(String(s.datetime).slice(0, 16))}<br><span class="small">${esc(s.outcome || 'รอติดตามผล')}</span></div>
+              ${s.lat && s.lng ? `<a href="https://www.google.com/maps?q=${s.lat},${s.lng}" target="_blank" rel="noopener" class="small" style="font-weight:600">พิกัด →</a>` : ''}
+            </div>`).join('') : '<p class="small">ยังไม่มีเหตุ SOS</p>'}
+          </div>
+
+          <div class="card stack-sm">
+            <h2>สรุปตามหมู่บ้าน</h2>
+            ${(d.villages || []).map(v => {
+              const vp = d.persons.filter(p => p.village === v);
+              const bed = vp.filter(p => p.adl_group === 'ติดเตียง').length;
+              return `<div class="kv-row"><span>${esc(v)}</span><span>${vp.length} คน ${bed ? `<span class="badge badge-bed">ติดเตียง ${bed}</span>` : ''}</span></div>`;
+            }).join('')}
+          </div>
+        </div>
+      </div>
+
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr>
+            <th>รหัส</th><th>ชื่อ-นามสกุล</th><th>อายุ</th><th>หมู่บ้าน / บ้านเลขที่</th><th>กลุ่ม ADL</th><th>รอบ CGA ถัดไป</th><th>เช็กอินล่าสุด</th><th>แผนค้าง</th><th>แผนที่</th>
+          </tr></thead>
+          <tbody>
+            ${list.length ? list.map(p => `<tr>
+              <td><b>${esc(p.person_id)}</b></td>
+              <td><b>${esc(p.name)}</b><br><span class="small">${esc(p.diseases || '-')}</span></td>
+              <td>${calcAge(p.dob) || '-'}</td>
+              <td>${esc(p.village || '-')} ${esc(p.house || '')}</td>
+              <td>${adlBadge(p.adl_group, p.adl_score)}</td>
+              <td>${p.overdue_cga ? '<span class="badge badge-warn">ถึงรอบประเมิน</span>' : thaiDate(p.next_cga_date)}</td>
+              <td>${esc(p.last_checkin_val)}<br><span class="small">${esc(String(p.last_checkin_at || '').slice(0, 16))}</span></td>
+              <td>${p.open_plans || 0}</td>
+              <td>${p.lat && p.lng ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}" target="_blank" rel="noopener">นำทาง</a>` : '-'}</td>
+            </tr>`).join('') : '<tr><td colspan="9" style="text-align:center;color:var(--mute);padding:24px">ไม่พบข้อมูลตามเงื่อนไขที่กรอง</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+    </div>`;
+
+    drawMap(d, list);
+    root.querySelector('#f-q').oninput = e => { state.q = e.target.value; render(); };
+    root.querySelector('#f-v').onchange = e => { state.vFilter = e.target.value; render(); };
+    root.querySelector('#f-g').onchange = e => { state.gFilter = e.target.value; render(); };
+    root.querySelector('#f-over').onchange = e => { state.onlyOverdue = e.target.checked; render(); };
+    root.querySelector('#exp-full').onclick = () => exportCsv(false);
+    root.querySelector('#exp-research').onclick = () => exportCsv(true);
+    root.querySelector('#d-refresh').onclick = loadDashboard;
+  }
+
+  function drawMap(d, list) {
+    if (typeof L === 'undefined') return;
+    map = L.map('dash-map').setView([d.center.lat, d.center.lng], 14);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(map);
+    layerGroup = L.layerGroup().addTo(map);
+
+    if (Array.isArray(d.floodZone) && d.floodZone.length >= 3) {
+      L.polygon(d.floodZone, { color: '#0284C7', fillColor: '#38BDF8', fillOpacity: 0.25, weight: 2, dashArray: '6,4' })
+        .bindPopup('<b>พื้นที่เสี่ยงน้ำท่วม</b>').addTo(layerGroup);
+    }
+    (d.places || []).forEach(pl => {
+      if (!pl.lat || !pl.lng) return;
+      const emoji = pl.type === 'จุดอพยพ' ? '⛺' : pl.type === 'ร้านยา' ? '💊' : '🏥';
+      const icon = L.divIcon({ html: `<div style="width:26px;height:26px;border-radius:50%;background:#0F766E;color:#fff;display:flex;align-items:center;justify-content:center;font-size:14px;border:2px solid #fff">${emoji}</div>`, className: '', iconSize: [26, 26], iconAnchor: [13, 13] });
+      L.marker([Number(pl.lat), Number(pl.lng)], { icon }).bindPopup(`<b>${esc(pl.name)}</b><br>${esc(pl.type)}`).addTo(layerGroup);
+    });
+    list.forEach(p => {
+      if (!p.lat || !p.lng) return;
+      let html = '<div style="width:18px;height:18px;border-radius:50%;background:#fff;border:3px solid #52606D"></div>';
+      if (p.adl_group === 'ติดสังคม') html = '<div style="width:20px;height:20px;border-radius:50%;background:#2563EB;border:2px solid #fff"></div>';
+      else if (p.adl_group === 'ติดบ้าน') html = '<div style="width:19px;height:19px;border-radius:5px;background:#EA580C;border:2px solid #fff"></div>';
+      else if (p.adl_group === 'ติดเตียง') html = '<div style="width:18px;height:18px;border-radius:3px;background:#9F1239;border:2px solid #fff;transform:rotate(45deg)"></div>';
+      const icon = L.divIcon({ html, className: '', iconSize: [22, 22], iconAnchor: [11, 11] });
+      L.marker([Number(p.lat), Number(p.lng)], { icon })
+        .bindPopup(`<b>${esc(p.name)}</b> (${esc(p.person_id)})<br>กลุ่ม: <b>${esc(p.adl_group)}</b><br>${esc(p.village)} ${esc(p.house || '')}`)
+        .addTo(layerGroup);
+    });
+  }
+
+  if (pin) loadDashboard();
+  else renderLogin();
+})();
+</script>
+</body>
+</html>

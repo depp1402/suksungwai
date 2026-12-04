@@ -1,0 +1,359 @@
+/**
+ * API Client + LocalStorage Demo Store สำหรับ สุขสูงวัย
+ * ทำงานได้ทั้งโหมดจริง (LINE LIFF + Google Apps Script) และโหมดทดลอง (Demo Mode)
+ */
+(function () {
+  const CFG = window.ONJAI_CONFIG || {};
+  const DEMO = !/^\d+-\w+$/.test(CFG.LIFF_ID || '') || !/^https:\/\//.test(CFG.GAS_URL || '');
+  const STORE_KEY = 'onjai_unified_demo_v2';
+
+  function todayYmd() {
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function nowStr() {
+    const d = new Date();
+    return todayYmd() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + ':00';
+  }
+  function addDays(n) {
+    const d = new Date(Date.now() + n * 86400000);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+
+  function defaultDemoDB() {
+    const today = todayYmd();
+    return {
+      demoRole: 'carer', // 'elder' | 'carer' (staff)
+      settings: {
+        org_name: 'รพ.สต. ตัวอย่าง · สุขสูงวัย',
+        emergency_phone: '1669',
+        working_hours: 'จันทร์–ศุกร์ 08:30–16:30 น.',
+        checkin_alert_hours: '24',
+        med_grace_minutes: '60',
+        cga_interval_days: '180',
+        map_center_lat: '16.4419',
+        map_center_lng: '102.8360',
+        flood_zone_geojson: '[[16.436,102.830],[16.440,102.842],[16.432,102.845],[16.429,102.833]]'
+      },
+      villages: ['หมู่ 1 บ้านเหนือ', 'หมู่ 2 บ้านกลาง', 'หมู่ 3 บ้านใต้', 'หมู่ 4 บ้านทุ่ง', 'หมู่ 5 บ้านดอน', 'หมู่ 6 บ้านคลอง'],
+      persons: [
+        { person_id: 'UJ-0001', name: 'สมศรี ใจดี', dob: '1948-05-14', gender: 'หญิง', phone: '0812345678', diseases: 'ความดันสูง, เบาหวาน', right: 'บัตรทอง', em_name: 'มาลี ใจดี (ลูกสาว)', em_phone: '0891112222', village: 'หมู่ 2 บ้านกลาง', house: '45/2', lat: 16.4435, lng: 102.8375, adl_score: 10, adl_group: 'ติดบ้าน', next_cga_date: addDays(-5) },
+        { person_id: 'UJ-0002', name: 'บุญมี รักสงบ', dob: '1941-11-02', gender: 'ชาย', phone: '0823456789', diseases: 'ความดันสูง, โรคหัวใจ', right: 'บัตรทอง', em_name: 'สมชาย รักสงบ', em_phone: '0893334444', village: 'หมู่ 3 บ้านใต้', house: '12', lat: 16.4342, lng: 102.8370, adl_score: 3, adl_group: 'ติดเตียง', next_cga_date: addDays(40) },
+        { person_id: 'UJ-0003', name: 'ทองใบ สุขสันต์', dob: '1954-02-20', gender: 'ชาย', phone: '0834567890', diseases: 'ข้อเข่าเสื่อม', right: 'ข้าราชการ', em_name: 'สุดา สุขสันต์', em_phone: '0895556666', village: 'หมู่ 1 บ้านเหนือ', house: '88/1', lat: 16.4465, lng: 102.8335, adl_score: 18, adl_group: 'ติดสังคม', next_cga_date: addDays(90) },
+        { person_id: 'UJ-0004', name: 'อำไพ สีทอง', dob: '1946-08-19', gender: 'หญิง', phone: '0845678901', diseases: 'เบาหวาน', right: 'บัตรทอง', em_name: 'กานดา สีทอง', em_phone: '0897778888', village: 'หมู่ 4 บ้านทุ่ง', house: '104', lat: 16.4375, lng: 102.8412, adl_score: '', adl_group: 'ยังไม่ประเมิน', next_cga_date: '' }
+      ],
+      users: [
+        { user_id: 'CG-0001', name: 'มาลี ใจงาม (อสม.)', role: 'staff', phone: '0899998888', relation: 'อสม.', unit: 'หมู่ 2 · รพ.สต. ตัวอย่าง' }
+      ],
+      care_links: [
+        { user_id: 'CG-0001', person_id: 'UJ-0001', relation: 'อสม.' },
+        { user_id: 'CG-0001', person_id: 'UJ-0002', relation: 'อสม.' },
+        { user_id: 'CG-0001', person_id: 'UJ-0003', relation: 'อสม.' }
+      ],
+      medications: [
+        { med_id: 'MED-001', person_id: 'UJ-0001', name: 'Amlodipine (ลดความดัน)', dose: '5 mg · 1 เม็ด', slot: 'เช้า หลังอาหาร', time: '08:00', note: 'ดื่มน้ำตาม 1 แก้ว', active: 'TRUE' },
+        { med_id: 'MED-002', person_id: 'UJ-0001', name: 'Metformin (เบาหวาน)', dose: '500 mg · 1 เม็ด', slot: 'เช้า หลังอาหาร', time: '08:00', note: 'กินพร้อมหรือหลังอาหารทันที', active: 'TRUE' },
+        { med_id: 'MED-003', person_id: 'UJ-0001', name: 'Metformin (เบาหวาน)', dose: '500 mg · 1 เม็ด', slot: 'เย็น หลังอาหาร', time: '18:00', note: '', active: 'TRUE' },
+        { med_id: 'MED-004', person_id: 'UJ-0001', name: 'Simvastatin (ลดไขมัน)', dose: '20 mg · 1 เม็ด', slot: 'ก่อนนอน', time: '21:00', note: '', active: 'TRUE' }
+      ],
+      med_logs: [
+        { log_id: 'ML-0001', med_id: 'MED-001', person_id: 'UJ-0001', date: today, slot: 'เช้า หลังอาหาร', taken_at: today + ' 08:15:00', status: 'taken', recorded_by: 'self' }
+      ],
+      health_logs: [
+        { person_id: 'UJ-0001', datetime: addDays(-6) + ' 08:20:00', type: 'bp', value: 132, value2: 82, status: 'ปกติ', recorded_by: 'self' },
+        { person_id: 'UJ-0001', datetime: addDays(-3) + ' 08:10:00', type: 'bp', value: 144, value2: 88, status: 'สูงกว่าเกณฑ์', recorded_by: 'self' },
+        { person_id: 'UJ-0001', datetime: addDays(-1) + ' 08:30:00', type: 'bp', value: 136, value2: 84, status: 'ปกติ', recorded_by: 'self' },
+        { person_id: 'UJ-0001', datetime: addDays(-3) + ' 07:30:00', type: 'sugar', value: 128, value2: '', status: 'ปกติ', recorded_by: 'self' },
+        { person_id: 'UJ-0001', datetime: addDays(-1) + ' 07:40:00', type: 'sugar', value: 146, value2: '', status: 'สูงกว่าเกณฑ์', recorded_by: 'self' },
+        { person_id: 'UJ-0001', datetime: addDays(-1) + ' 08:05:00', type: 'weight', value: 56.5, value2: '', status: 'ปกติ', recorded_by: 'self' },
+        { person_id: 'UJ-0001', datetime: today + ' 08:12:00', type: 'checkin', value: 'สบายดี', value2: '', status: 'ปกติ', recorded_by: 'self' },
+        { person_id: 'UJ-0002', datetime: addDays(-2) + ' 09:00:00', type: 'checkin', value: 'ไม่ค่อยสบาย', value2: '', status: 'เตือน', recorded_by: 'CG-0001' }
+      ],
+      assessments: [
+        { assessment_id: 'AS-0001', person_id: 'UJ-0001', date: addDays(-185), assessor_id: 'CG-0001', tool: 'ADL', score: 10, result_label: 'ติดบ้าน', risk_level: 'warning', next_due_date: addDays(-5) },
+        { assessment_id: 'AS-0002', person_id: 'UJ-0001', date: addDays(-185), assessor_id: 'CG-0001', tool: 'TUG', score: 14.2, result_label: 'เสี่ยงหกล้ม (≥12 วินาที)', risk_level: 'high', next_due_date: addDays(-5) }
+      ],
+      care_plans: [
+        { plan_id: 'CP-0001', person_id: 'UJ-0001', problem: 'เสี่ยงหกล้ม (TUG 14.2 วินาที)', goal: 'ไม่หกล้มภายใน 6 เดือน', activity: 'ติดราวจับในห้องน้ำ และฝึกยืดเหยียดบนเก้าอี้สัปดาห์ละ 3 วัน', owner: 'มาลี ใจงาม (อสม.)', status: 'กำลังทำ', updated_at: addDays(-5) + ' 10:00:00' },
+        { plan_id: 'CP-0002', person_id: 'UJ-0001', problem: 'ความดันสูงบางช่วง', goal: 'ความดัน < 140/90 mmHg', activity: 'วัดความดันสัปดาห์ละ 2 ครั้ง ลดอาหารเค็ม กินยาครบ', owner: 'ญาติและผู้สูงอายุ', status: 'รอดำเนินการ', updated_at: addDays(-2) + ' 09:00:00' },
+        { plan_id: 'CP-0003', person_id: 'UJ-0002', problem: 'ผู้ป่วยติดเตียง เสี่ยงแผลกดทับและอยู่ในพื้นที่น้ำท่วม', goal: 'ไม่มีแผลกดทับและมีแผนอพยพชัดเจน', activity: 'พลิกตัวทุก 2 ชม. และประสาน อปท. เตรียมรถรับส่งช่วงหน้าฝน', owner: 'CG และ อสม. หมู่ 3', status: 'กำลังทำ', updated_at: addDays(-1) + ' 14:00:00' }
+      ],
+      visits: [
+        { visit_id: 'VS-0001', person_id: 'UJ-0001', date: addDays(-4), visitor_id: 'CG-0001', bp: '138/84', hr: '76', temp: '36.6', spo2: '98', note: 'ผู้สูงอายุยิ้มแย้ม กินยาครบ แนะนำเก็บรองเท้าหน้าห้องน้ำไม่ให้สะดุด', photo_url: '', lat: 16.4435, lng: 102.8375 }
+      ],
+      sos_events: [
+        { sos_id: 'SOS-0001', person_id: 'UJ-0002', datetime: addDays(-2) + ' 15:20:00', action: 'notify', lat: 16.4342, lng: 102.8370, notified: 1, resolved_by: 'CG-0001', outcome: 'ญาติเข้าดูแลแล้ว อาการเวียนหัวดีขึ้น' }
+      ],
+      places: [
+        { place_id: 'PL-001', name: 'รพ.สต. ตัวอย่าง', type: 'รพ.สต.', lat: 16.4425, lng: 102.8365, phone: '043-000-111', note: 'เปิดบริการ จ.-ศ. 08:30-16:30 น.' },
+        { place_id: 'PL-002', name: 'โรงพยาบาลชุมชน', type: 'โรงพยาบาล', lat: 16.4492, lng: 102.8290, phone: '043-000-222', note: 'ฉุกเฉิน 24 ชั่วโมง' },
+        { place_id: 'PL-003', name: 'ร้านยาชุมชนอุ่นใจ', type: 'ร้านยา', lat: 16.4401, lng: 102.8398, phone: '081-000-3333', note: 'เภสัชกรให้คำปรึกษาเรื่องยา' },
+        { place_id: 'PL-004', name: 'ศูนย์ดูแลผู้สูงอายุกลางวัน', type: 'ศูนย์ดูแลกลางวัน', lat: 16.4450, lng: 102.8420, phone: '043-000-444', note: 'กิจกรรมกายภาพและชมรมผู้สูงอายุ' },
+        { place_id: 'PL-005', name: 'ศาลาประชาคมหมู่ 2 (จุดอพยพ)', type: 'จุดอพยพ', lat: 16.4470, lng: 102.8350, phone: '043-000-555', note: 'พื้นที่สูง รองรับผู้ป่วยติดเตียงเมื่อน้ำท่วม' }
+      ],
+      contents: [
+        { category: 'ป้องกันหกล้ม', title: 'จัดบ้านให้ปลอดภัย ลดการหกล้ม', type: 'อินโฟกราฟิก', url: '', summary: 'เพิ่มแสงสว่าง เก็บสายไฟ ติดราวจับในห้องน้ำ และใช้รองเท้ากันลื่น', reviewed_by: 'พยาบาลวิชาชีพ', reviewed_at: '2026-11-28' },
+        { category: 'ป้องกันหกล้ม', title: 'ลุกจากเตียงอย่างไรไม่ให้หน้ามืด', type: 'วิดีโอ', url: '', summary: 'ค่อยๆ ตะแคงตัว ลุกนั่งห้อยขา 1–2 นาทีก่อนยืน เพื่อป้องกันความดันตก', reviewed_by: 'พยาบาลวิชาชีพ', reviewed_at: '2026-11-28' },
+        { category: 'แผลกดทับ', title: 'พลิกตัวผู้ป่วยติดเตียงให้ถูกวิธี', type: 'วิดีโอ', url: '', summary: 'พลิกตะแคงตัวทุก 2 ชั่วโมง ใช้หมอนรองปุ่มกระดูก ไม่ลากถูผิวหนัง', reviewed_by: 'พยาบาลวิชาชีพ', reviewed_at: '2026-11-28' },
+        { category: 'การใช้ยา', title: 'จัดยาใส่กล่องรายวัน', type: 'วิดีโอ', url: '', summary: 'แยกตามมื้อเช้า-กลางวัน-เย็น-ก่อนนอน ตรวจสอบวันหมดอายุและขนาดยา', reviewed_by: 'เภสัชกร', reviewed_at: '2026-11-28' },
+        { category: 'อาหาร', title: 'อาหารลดเค็มสำหรับคนเป็นความดัน', type: 'อินโฟกราฟิก', url: '', summary: 'ลดน้ำปลา ซีอิ๊ว อาหารหมักดอง ชิมก่อนปรุง เน้นผักผลไม้ไม่หวานจัด', reviewed_by: 'นักโภชนาการ', reviewed_at: '2026-11-28' },
+        { category: 'ออกกำลังกาย', title: 'ยืดเหยียดบนเก้าอี้ 5 นาที', type: 'วิดีโอ', url: '', summary: 'ทำช้าๆ หายใจเข้าออกสม่ำเสมอ หากเจ็บหรือเวียนหัวให้หยุดทันที', reviewed_by: 'นักกายภาพบำบัด', reviewed_at: '2026-11-28' },
+        { category: 'สมองเสื่อม', title: 'สัญญาณเตือนสมองเสื่อม 10 ข้อ', type: 'อินโฟกราฟิก', url: '', summary: 'หลงลืมเรื่องเพิ่งเกิด ถามซ้ำ หลงทางในที่คุ้นเคย อารมณ์เปลี่ยนไป', reviewed_by: 'พยาบาลวิชาชีพ', reviewed_at: '2026-11-28' },
+        { category: 'สิทธิและสวัสดิการ', title: 'เบี้ยยังชีพและสิทธิ LTC ผู้สูงอายุ', type: 'บทความ', url: '', summary: 'ขั้นตอนขึ้นทะเบียนเบี้ยยังชีพและการขอรับการดูแลระยะยาว (LTC) ที่ อปท./รพ.สต.', reviewed_by: 'นักสังคมสงเคราะห์', reviewed_at: '2026-11-28' },
+        { category: 'ดูแลใจผู้ดูแล', title: 'ผ่อนคลาย 5 นาทีสำหรับผู้ดูแล', type: 'คลิปเสียง', url: '', summary: 'ฝึกหายใจช้าๆ คลายความตึงเครียด และช่องทางขอรับกำลังใจจากทีมสุขภาพ', reviewed_by: 'นักจิตวิทยา', reviewed_at: '2026-11-28' }
+      ]
+    };
+  }
+
+  function loadDB() {
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch (e) {}
+    const db = defaultDemoDB();
+    saveDB(db);
+    return db;
+  }
+  function saveDB(db) {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); } catch (e) {}
+  }
+
+  async function demoCall(action, payload) {
+    await new Promise(r => setTimeout(r, 120));
+    const db = loadDB();
+    const today = todayYmd();
+    const isElder = db.demoRole === 'elder';
+    const me = isElder
+      ? { role: 'elder', code: db.persons[0].person_id, name: db.persons[0].name, row: db.persons[0] }
+      : { role: 'staff', code: db.users[0].user_id, name: db.users[0].name, row: db.users[0] };
+
+    const carerElders = () => {
+      const ids = db.care_links.filter(l => l.user_id === me.code).map(l => l.person_id);
+      return db.persons.filter(p => ids.includes(p.person_id));
+    };
+
+    if (action === 'getConfig') {
+      return { ok: true, settings: db.settings, villages: db.villages, contents: db.contents };
+    }
+    if (action === 'me') {
+      return { ok: true, registered: true, me, elders: isElder ? [db.persons[0]] : carerElders(), config: { settings: db.settings, villages: db.villages, contents: db.contents } };
+    }
+    if (action === 'register') {
+      const f = payload.form || {};
+      if (payload.role === 'elder') {
+        const code = 'UJ-' + String(db.persons.length + 1).padStart(4, '0');
+        db.persons.push({
+          person_id: code, name: f.name, dob: f.dob, gender: f.gender, phone: f.phone,
+          diseases: (f.diseases || []).join(', '), right: f.right, em_name: f.emName, em_phone: f.emPhone,
+          village: f.village, house: f.house, lat: Number(f.lat) || '', lng: Number(f.lng) || '',
+          adl_score: '', adl_group: 'ยังไม่ประเมิน', next_cga_date: ''
+        });
+        saveDB(db);
+        return { ok: true, code, role: 'elder' };
+      } else {
+        const code = 'CG-' + String(db.users.length + 1).padStart(4, '0');
+        db.users.push({ user_id: code, name: f.name, role: payload.role, phone: f.phone, relation: f.relation, unit: f.unit });
+        const rawCodes = Array.isArray(f.codes) ? f.codes : String(f.code || '').split(/[,\s]+/);
+        let linkedCount = 0;
+        rawCodes.forEach(c => {
+          const ec = c.trim().toUpperCase();
+          if (ec && db.persons.some(p => p.person_id === ec)) {
+            db.care_links.push({ user_id: code, person_id: ec, relation: f.relation || 'ผู้ดูแล' });
+            linkedCount++;
+          }
+        });
+        saveDB(db);
+        return { ok: true, code, role: payload.role, linkedCount };
+      }
+    }
+    if (action === 'linkElder') {
+      const ec = String(payload.person_id || '').trim().toUpperCase();
+      const target = db.persons.find(p => p.person_id === ec);
+      if (!target) return { ok: false, error: 'ไม่พบรหัสผู้สูงอายุ ' + ec + ' ในระบบ (ลองกรอก UJ-0004)' };
+      if (db.care_links.some(l => l.user_id === me.code && l.person_id === ec)) return { ok: false, error: 'คุณ ' + target.name + ' อยู่ในความดูแลแล้ว' };
+      db.care_links.push({ user_id: me.code, person_id: ec, relation: payload.relation || 'อสม.' });
+      saveDB(db);
+      return { ok: true, person: target, elders: carerElders() };
+    }
+    if (action === 'getMeds') {
+      const pid = payload.person_id || me.code;
+      return { ok: true, person_id: pid, date: today, meds: db.medications.filter(m => m.person_id === pid), todayLogs: db.med_logs.filter(l => l.person_id === pid && l.date === today) };
+    }
+    if (action === 'logMed') {
+      const pid = payload.person_id || me.code;
+      const taken_at = nowStr();
+      if (!db.med_logs.some(l => l.person_id === pid && l.med_id === payload.med_id && l.date === today)) {
+        db.med_logs.push({ log_id: 'ML-' + (db.med_logs.length + 1), med_id: payload.med_id, person_id: pid, date: today, slot: payload.slot, taken_at, status: 'taken', recorded_by: me.code });
+        saveDB(db);
+      }
+      return { ok: true, taken_at };
+    }
+    if (action === 'getHealthLogs') {
+      const pid = payload.person_id || me.code;
+      return { ok: true, person_id: pid, logs: db.health_logs.filter(l => l.person_id === pid) };
+    }
+    if (action === 'addHealthLog') {
+      const pid = payload.person_id || me.code;
+      const v1 = Number(payload.value), v2 = payload.value2 !== '' && payload.value2 !== undefined ? Number(payload.value2) : '';
+      let status = 'ปกติ', alertMsg = '';
+      if (payload.type === 'bp') {
+        if (v1 >= 180 || (v2 !== '' && v2 >= 120)) { status = 'วิกฤต'; alertMsg = 'ความดันสูงวิกฤต (' + v1 + '/' + v2 + ' mmHg)'; }
+        else if (v1 >= 140 || (v2 !== '' && v2 >= 90)) { status = 'สูงกว่าเกณฑ์'; alertMsg = 'ความดันสูงกว่าเกณฑ์ (' + v1 + '/' + v2 + ' mmHg)'; }
+      } else if (payload.type === 'sugar') {
+        if (v1 < 70) { status = 'ต่ำวิกฤต'; alertMsg = 'น้ำตาลต่ำ (' + v1 + ' mg/dL)'; }
+        else if (v1 >= 250) { status = 'สูงวิกฤต'; alertMsg = 'น้ำตาลสูงมาก (' + v1 + ' mg/dL)'; }
+        else if (v1 >= 140) { status = 'สูงกว่าเกณฑ์'; }
+      }
+      db.health_logs.push({ person_id: pid, datetime: nowStr(), type: payload.type, value: v1, value2: v2, status, recorded_by: me.code });
+      saveDB(db);
+      return { ok: true, status, alertMsg, notified: alertMsg ? 1 : 0 };
+    }
+    if (action === 'submitCga') {
+      const pid = payload.person_id;
+      const due = addDays(180);
+      let adlGroup = null, urgentMood = false;
+      (payload.results || []).forEach(r => {
+        db.assessments.push({ assessment_id: 'AS-' + (db.assessments.length + 1), person_id: pid, date: today, assessor_id: me.code, tool: r.tool, score: r.score, result_label: r.result_label, risk_level: r.risk_level, next_due_date: due });
+        if (r.tool === 'ADL') {
+          adlGroup = r.score >= 12 ? 'ติดสังคม' : r.score >= 5 ? 'ติดบ้าน' : 'ติดเตียง';
+          const p = db.persons.find(x => x.person_id === pid);
+          if (p) { p.adl_score = r.score; p.adl_group = adlGroup; p.next_cga_date = due; }
+        }
+        if ((r.tool === '2Q' && r.score >= 1) || (r.tool === '9Q' && r.score >= 7)) urgentMood = true;
+      });
+      if (payload.autoCreatePlans && Array.isArray(payload.suggestedPlans)) {
+        payload.suggestedPlans.forEach(pl => {
+          db.care_plans.push({ plan_id: 'CP-' + String(db.care_plans.length + 1).padStart(4, '0'), person_id: pid, problem: pl.problem, goal: pl.goal, activity: pl.activity, owner: pl.owner || me.name, status: 'รอดำเนินการ', updated_at: nowStr() });
+        });
+      }
+      saveDB(db);
+      return { ok: true, adl_group: adlGroup, next_due_date: due, urgentMood };
+    }
+    if (action === 'getAssessments') {
+      return { ok: true, assessments: db.assessments.filter(x => x.person_id === payload.person_id) };
+    }
+    if (action === 'getGisData') {
+      const floodZone = JSON.parse(db.settings.flood_zone_geojson || '[]');
+      const elders = isElder ? [] : db.persons.map(p => {
+        const last = db.health_logs.filter(l => l.person_id === p.person_id && l.type === 'checkin').pop();
+        return Object.assign({}, p, { last_checkin: last ? last.datetime + ' (' + last.value + ')' : 'ยังไม่เคยเช็กอิน' });
+      });
+      return { ok: true, role: me.role, center: { lat: 16.4419, lng: 102.8360 }, floodZone, places: db.places, villages: db.villages, elders };
+    }
+    if (action === 'getCarePlans') {
+      return { ok: true, plans: db.care_plans.filter(x => x.person_id === payload.person_id) };
+    }
+    if (action === 'saveCarePlan') {
+      const plan_id = 'CP-' + String(db.care_plans.length + 1).padStart(4, '0');
+      db.care_plans.push({ plan_id, person_id: payload.person_id, problem: payload.problem, goal: payload.goal, activity: payload.activity, owner: payload.owner || me.name, status: 'รอดำเนินการ', updated_at: nowStr() });
+      saveDB(db);
+      return { ok: true, plan_id };
+    }
+    if (action === 'toggleCarePlan') {
+      const pl = db.care_plans.find(x => x.plan_id === payload.plan_id);
+      if (pl) { pl.status = payload.status || (pl.status === 'เสร็จแล้ว' ? 'กำลังทำ' : 'เสร็จแล้ว'); pl.updated_at = nowStr(); saveDB(db); }
+      return { ok: true, status: pl ? pl.status : '' };
+    }
+    if (action === 'getVisits') {
+      return { ok: true, visits: db.visits.filter(v => v.person_id === payload.person_id) };
+    }
+    if (action === 'addVisit') {
+      const visit_id = 'VS-' + String(db.visits.length + 1).padStart(4, '0');
+      db.visits.push({ visit_id, person_id: payload.person_id, date: payload.date || today, visitor_id: me.code, bp: payload.bp, hr: payload.hr, temp: payload.temp, spo2: payload.spo2, note: payload.note, photo_url: payload.photoBase64 ? 'demo-photo' : '', lat: payload.lat, lng: payload.lng });
+      if (payload.updateHomeGps && payload.lat && payload.lng) {
+        const p = db.persons.find(x => x.person_id === payload.person_id);
+        if (p) { p.lat = Number(payload.lat); p.lng = Number(payload.lng); }
+      }
+      saveDB(db);
+      return { ok: true, visit_id };
+    }
+    if (action === 'dashboardSummary') {
+      if (String(payload.pin) !== '123456') return { ok: false, error: 'รหัส PIN โหมดทดลองคือ 123456' };
+      const enriched = db.persons.map(p => {
+        const checks = db.health_logs.filter(l => l.person_id === p.person_id && l.type === 'checkin');
+        const last = checks[checks.length - 1];
+        const openPlans = db.care_plans.filter(pl => pl.person_id === p.person_id && pl.status !== 'เสร็จแล้ว').length;
+        const overdue = !p.next_cga_date || p.next_cga_date <= today;
+        return Object.assign({}, p, {
+          overdue_cga: overdue,
+          last_checkin_at: last ? last.datetime : '',
+          last_checkin_val: last ? last.value : 'ยังไม่เคยเช็กอิน',
+          assessment_count: db.assessments.filter(a => a.person_id === p.person_id).length,
+          open_plans: openPlans
+        });
+      });
+      return {
+        ok: true,
+        org_name: db.settings.org_name,
+        center: { lat: 16.4419, lng: 102.8360 },
+        floodZone: JSON.parse(db.settings.flood_zone_geojson || '[]'),
+        villages: db.villages,
+        places: db.places,
+        persons: enriched,
+        counts: {
+          total: enriched.length,
+          social: enriched.filter(p => p.adl_group === 'ติดสังคม').length,
+          home: enriched.filter(p => p.adl_group === 'ติดบ้าน').length,
+          bedridden: enriched.filter(p => p.adl_group === 'ติดเตียง').length,
+          unassessed: enriched.filter(p => !p.adl_group || p.adl_group === 'ยังไม่ประเมิน').length,
+          overdue: enriched.filter(p => p.overdue_cga).length,
+          carers: db.users.length,
+          sosRecent: db.sos_events
+        }
+      };
+    }
+    return { ok: false, error: 'unknown_action' };
+  }
+
+  async function call(action, payload) {
+    if (DEMO) return demoCall(action, payload || {});
+    const body = Object.assign({ action }, payload || {});
+    if (typeof liff !== 'undefined' && liff.isLoggedIn && liff.isLoggedIn() && !body.idToken) {
+      body.idToken = liff.getIDToken();
+    }
+    const res = await fetch(CFG.GAS_URL, { method: 'POST', body: JSON.stringify(body) });
+    return await res.json();
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  function thaiDate(ymd) {
+    if (!ymd) return '-';
+    const p = String(ymd).slice(0, 10).split('-');
+    const m = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+    return p.length === 3 ? Number(p[2]) + ' ' + m[Number(p[1]) - 1] + ' ' + (Number(p[0]) + 543) : String(ymd);
+  }
+  function calcAge(dob) {
+    if (!dob) return '';
+    const b = new Date(String(dob).slice(0, 10) + 'T00:00:00');
+    if (isNaN(b)) return '';
+    const t = new Date();
+    let age = t.getFullYear() - b.getFullYear();
+    if (t.getMonth() < b.getMonth() || (t.getMonth() === b.getMonth() && t.getDate() < b.getDate())) age--;
+    return age >= 0 && age < 130 ? age : '';
+  }
+  function adlBadge(group, score) {
+    const sc = score !== '' && score !== undefined && score !== null ? ' (' + score + '/20)' : '';
+    if (group === 'ติดสังคม') return `<span class="badge badge-social"><span class="shape-dot"></span>ติดสังคม${sc}</span>`;
+    if (group === 'ติดบ้าน') return `<span class="badge badge-home"><span class="shape-sq"></span>ติดบ้าน${sc}</span>`;
+    if (group === 'ติดเตียง') return `<span class="badge badge-bed"><span class="shape-dia"></span>ติดเตียง${sc}</span>`;
+    return `<span class="badge badge-none"><span class="shape-ring"></span>ยังไม่ประเมิน</span>`;
+  }
+
+  window.OnjaiAPI = {
+    DEMO,
+    call,
+    esc,
+    thaiDate,
+    calcAge,
+    adlBadge,
+    setDemoRole(role) {
+      const db = loadDB();
+      db.demoRole = role;
+      saveDB(db);
+    },
+    getDemoRole() { return loadDB().demoRole; },
+    resetDemo() { localStorage.removeItem(STORE_KEY); location.reload(); }
+  };
+})();
