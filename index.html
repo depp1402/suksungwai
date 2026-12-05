@@ -47,7 +47,7 @@
   const app = document.getElementById('app');
   const qs = new URLSearchParams(location.search);
   let currentPage = qs.get('page') || (DEMO ? 'cga' : 'register');
-  let currentParams = { pid: qs.get('pid') || '', cid: qs.get('cid') || '', vid: qs.get('vid') || '' };
+  let currentParams = { pid: qs.get('pid') || '', cid: qs.get('cid') || '', vid: qs.get('vid') || '', tab: qs.get('tab') || '' };
   let ctx = { me: null, elders: [], config: null, params: currentParams, navigate };
 
   const PAGES = [

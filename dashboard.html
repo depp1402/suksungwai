@@ -67,8 +67,8 @@
   function exportCsv(deidentified) {
     const list = filteredPersons();
     const headers = deidentified
-      ? ['person_id', 'age', 'gender', 'village', 'diseases', 'right', 'adl_score', 'adl_group', 'next_cga_date', 'overdue_cga', 'open_plans', 'learning_opened', 'learning_completed', 'learning_help', 'last_checkin_val']
-      : ['person_id', 'name', 'age', 'gender', 'phone', 'village', 'house', 'lat', 'lng', 'diseases', 'right', 'adl_score', 'adl_group', 'next_cga_date', 'overdue_cga', 'open_plans', 'learning_opened', 'learning_completed', 'learning_help', 'last_checkin_at', 'last_checkin_val'];
+      ? ['person_id', 'age', 'gender', 'village', 'diseases', 'right', 'adl_score', 'adl_group', 'next_cga_date', 'overdue_cga', 'open_plans', 'today_steps', 'avg7_steps', 'learning_opened', 'learning_completed', 'learning_help', 'last_checkin_val']
+      : ['person_id', 'name', 'age', 'gender', 'phone', 'village', 'house', 'lat', 'lng', 'diseases', 'right', 'adl_score', 'adl_group', 'next_cga_date', 'overdue_cga', 'open_plans', 'today_steps', 'avg7_steps', 'learning_opened', 'learning_completed', 'learning_help', 'last_checkin_at', 'last_checkin_val'];
     const csvRows = [headers.join(',')];
     list.forEach(p => {
       const rowObj = Object.assign({}, p, { age: calcAge(p.dob) });
@@ -160,7 +160,7 @@
       <div class="tbl-wrap">
         <table>
           <thead><tr>
-            <th>รหัส</th><th>ชื่อ-นามสกุล</th><th>อายุ</th><th>หมู่บ้าน / บ้านเลขที่</th><th>กลุ่ม ADL</th><th>รอบ CGA ถัดไป</th><th>เช็กอินล่าสุด</th><th>สื่อที่เรียน</th><th>แผนค้าง</th><th>แผนที่</th>
+            <th>รหัส</th><th>ชื่อ-นามสกุล</th><th>อายุ</th><th>หมู่บ้าน / บ้านเลขที่</th><th>กลุ่ม ADL</th><th>รอบ CGA ถัดไป</th><th>เช็กอินล่าสุด</th><th>ก้าวเดิน (เฉลี่ย 7 วัน)</th><th>สื่อที่เรียน</th><th>แผนค้าง</th><th>แผนที่</th>
           </tr></thead>
           <tbody>
             ${list.length ? list.map(p => `<tr>
@@ -171,10 +171,11 @@
               <td>${adlBadge(p.adl_group, p.adl_score)}</td>
               <td>${p.overdue_cga ? '<span class="badge badge-warn">ถึงรอบประเมิน</span>' : thaiDate(p.next_cga_date)}</td>
               <td>${esc(p.last_checkin_val)}<br><span class="small">${esc(String(p.last_checkin_at || '').slice(0, 16))}</span></td>
+              <td><b>${(p.today_steps || 0).toLocaleString()}</b><br><span class="small">เฉลี่ย ${(p.avg7_steps || 0).toLocaleString()}</span></td>
               <td>ดู ${p.learning_opened || 0} / จบ ${p.learning_completed || 0}${p.learning_help ? '<br><span class="badge badge-warn">ขออธิบายเพิ่ม ' + p.learning_help + '</span>' : ''}</td>
               <td>${p.open_plans || 0}</td>
               <td>${p.lat && p.lng ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}" target="_blank" rel="noopener">นำทาง</a>` : '-'}</td>
-            </tr>`).join('') : '<tr><td colspan="10" style="text-align:center;color:var(--mute);padding:24px">ไม่พบข้อมูลตามเงื่อนไขที่กรอง</td></tr>'}
+            </tr>`).join('') : '<tr><td colspan="11" style="text-align:center;color:var(--mute);padding:24px">ไม่พบข้อมูลตามเงื่อนไขที่กรอง</td></tr>'}
           </tbody>
         </table>
       </div>

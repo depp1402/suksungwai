@@ -95,6 +95,14 @@
       learning_logs: [
         { log_id: 'LL-0001', person_id: 'UJ-0001', user_id: '', role: 'elder', content_id: 'CT-001', category: 'ป้องกันหกล้ม', topic: 'จัดบ้านให้ปลอดภัย ลดการหกล้ม', title: 'การจัดสภาพแวดล้อมที่เหมาะสมต่อผู้สูงอายุ ติดบ้าน ติดเตียง', status: 'completed', datetime: addDays(-1) + ' 10:15:00' },
         { log_id: 'LL-0002', person_id: 'UJ-0001', user_id: '', role: 'elder', content_id: 'CT-021', category: 'การใช้ยา', topic: 'จัดยาใส่กล่องรายวัน', title: 'ผู้สูงอายุ ควรใช้ยาอย่างไรให้ปลอดภัย (การจัดยาและข้อควรระวัง)', status: 'need_help', datetime: today + ' 09:30:00' }
+      ],
+      step_logs: [
+        { step_id: 'ST-0001', person_id: 'UJ-0001', date: addDays(-4), steps: 2600, distance_m: 1690, duration_min: 28, source: 'apple_health', goal: 2500 },
+        { step_id: 'ST-0002', person_id: 'UJ-0001', date: addDays(-3), steps: 3100, distance_m: 2015, duration_min: 33, source: 'apple_health', goal: 2500 },
+        { step_id: 'ST-0003', person_id: 'UJ-0001', date: addDays(-2), steps: 2200, distance_m: 1430, duration_min: 24, source: 'apple_health', goal: 2500 },
+        { step_id: 'ST-0004', person_id: 'UJ-0001', date: addDays(-1), steps: 2850, distance_m: 1850, duration_min: 30, source: 'apple_health', goal: 2500 },
+        { step_id: 'ST-0005', person_id: 'UJ-0001', date: today, steps: 2150, distance_m: 1400, duration_min: 22, source: 'apple_health', goal: 2500 },
+        { step_id: 'ST-0006', person_id: 'UJ-0003', date: today, steps: 5400, distance_m: 3510, duration_min: 52, source: 'android_macrodroid', goal: 5000 }
       ]
     };
   }
@@ -124,13 +132,19 @@
     const carerElders = () => {
       const ids = db.care_links.filter(l => l.user_id === me.code).map(l => l.person_id);
       const lls = db.learning_logs || [];
+      const sls = db.step_logs || [];
       return db.persons.filter(p => ids.includes(p.person_id)).map(p => {
         const mine = lls.filter(l => l.person_id === p.person_id);
+        const ms = sls.filter(s => s.person_id === p.person_id);
+        const tRow = ms.find(s => s.date === today);
+        const avg7 = ms.length ? Math.round(ms.slice(-7).reduce((a, x) => a + (Number(x.steps) || 0), 0) / ms.slice(-7).length) : 0;
         return Object.assign({}, p, {
           learning_opened: new Set(mine.map(l => l.content_id)).size,
           learning_completed: new Set(mine.filter(l => l.status === 'completed').map(l => l.content_id)).size,
           learning_help: mine.filter(l => l.status === 'need_help').length,
-          last_learning_title: mine.length ? mine[mine.length - 1].title : ''
+          last_learning_title: mine.length ? mine[mine.length - 1].title : '',
+          today_steps: tRow ? Number(tRow.steps) : 0,
+          avg7_steps: avg7
         });
       });
     };
@@ -288,6 +302,30 @@
       if (payload.person_id && !isElder) return { ok: true, logs: lls.filter(l => l.person_id === payload.person_id) };
       return { ok: true, logs: lls.filter(l => isElder ? l.person_id === me.code : l.user_id === me.code) };
     }
+    if (action === 'syncSteps') {
+      db.step_logs = db.step_logs || [];
+      const pid = payload.person_id || me.code;
+      const date = payload.date || today;
+      const ex = db.step_logs.find(s => s.person_id === pid && s.date === date);
+      let totalSteps = Number(payload.steps) || 0;
+      if (ex) {
+        totalSteps = payload.add_mode ? (Number(ex.steps) || 0) + totalSteps : Math.max(Number(ex.steps) || 0, totalSteps);
+        ex.steps = totalSteps;
+      } else {
+        db.step_logs.push({ step_id: 'ST-' + (db.step_logs.length + 1), person_id: pid, date, steps: totalSteps, distance_m: payload.distance_m || 0, duration_min: payload.duration_min || 0, source: payload.source || 'liff', goal: 5000 });
+      }
+      saveDB(db);
+      return { ok: true, person_id: pid, date, steps: totalSteps, goal: 5000 };
+    }
+    if (action === 'getStepLogs') {
+      const pid = payload.person_id || me.code;
+      const list = (db.step_logs || []).filter(s => s.person_id === pid).sort((a, b) => a.date < b.date ? -1 : 1);
+      const tRow = list.find(s => s.date === today);
+      const avg7 = list.length ? Math.round(list.slice(-7).reduce((a, x) => a + (Number(x.steps) || 0), 0) / list.slice(-7).length) : 0;
+      const p = db.persons.find(x => x.person_id === pid);
+      const goal = p && p.adl_group === 'ติดบ้าน' ? 2500 : 5000;
+      return { ok: true, person_id: pid, date: today, today_steps: tRow ? Number(tRow.steps) : 0, goal, avg7, sync_token: 'SK-DEMO' + pid.slice(-4), logs: list };
+    }
     if (action === 'dashboardSummary') {
       if (String(payload.pin) !== '123456') return { ok: false, error: 'รหัส PIN โหมดทดลองคือ 123456' };
       const enriched = db.persons.map(p => {
@@ -296,6 +334,9 @@
         const openPlans = db.care_plans.filter(pl => pl.person_id === p.person_id && pl.status !== 'เสร็จแล้ว').length;
         const overdue = !p.next_cga_date || p.next_cga_date <= today;
         const lls = (db.learning_logs || []).filter(l => l.person_id === p.person_id);
+        const sls = (db.step_logs || []).filter(s => s.person_id === p.person_id);
+        const tStep = sls.find(s => s.date === today);
+        const avg7 = sls.length ? Math.round(sls.slice(-7).reduce((a, x) => a + (Number(x.steps) || 0), 0) / sls.slice(-7).length) : 0;
         return Object.assign({}, p, {
           overdue_cga: overdue,
           last_checkin_at: last ? last.datetime : '',
@@ -304,7 +345,9 @@
           open_plans: openPlans,
           learning_opened: new Set(lls.map(l => l.content_id)).size,
           learning_completed: new Set(lls.filter(l => l.status === 'completed').map(l => l.content_id)).size,
-          learning_help: lls.filter(l => l.status === 'need_help').length
+          learning_help: lls.filter(l => l.status === 'need_help').length,
+          today_steps: tStep ? Number(tStep.steps) : 0,
+          avg7_steps: avg7
         });
       });
       return {
