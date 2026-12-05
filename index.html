@@ -31,6 +31,7 @@
 </div>
 
 <script src="./config.js"></script>
+<script src="./contents_data.js"></script>
 <script src="./api.js"></script>
 <script src="./views/register.js"></script>
 <script src="./views/meds.js"></script>
@@ -46,7 +47,7 @@
   const app = document.getElementById('app');
   const qs = new URLSearchParams(location.search);
   let currentPage = qs.get('page') || (DEMO ? 'cga' : 'register');
-  let currentParams = { pid: qs.get('pid') || '' };
+  let currentParams = { pid: qs.get('pid') || '', cid: qs.get('cid') || '', vid: qs.get('vid') || '' };
   let ctx = { me: null, elders: [], config: null, params: currentParams, navigate };
 
   const PAGES = [

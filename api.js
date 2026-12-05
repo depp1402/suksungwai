@@ -91,16 +91,10 @@
         { place_id: 'PL-004', name: 'ศูนย์ดูแลผู้สูงอายุกลางวัน', type: 'ศูนย์ดูแลกลางวัน', lat: 16.4450, lng: 102.8420, phone: '043-000-444', note: 'กิจกรรมกายภาพและชมรมผู้สูงอายุ' },
         { place_id: 'PL-005', name: 'ศาลาประชาคมหมู่ 2 (จุดอพยพ)', type: 'จุดอพยพ', lat: 16.4470, lng: 102.8350, phone: '043-000-555', note: 'พื้นที่สูง รองรับผู้ป่วยติดเตียงเมื่อน้ำท่วม' }
       ],
-      contents: [
-        { category: 'ป้องกันหกล้ม', title: 'จัดบ้านให้ปลอดภัย ลดการหกล้ม', type: 'อินโฟกราฟิก', url: '', summary: 'เพิ่มแสงสว่าง เก็บสายไฟ ติดราวจับในห้องน้ำ และใช้รองเท้ากันลื่น', reviewed_by: 'พยาบาลวิชาชีพ', reviewed_at: '2026-11-28' },
-        { category: 'ป้องกันหกล้ม', title: 'ลุกจากเตียงอย่างไรไม่ให้หน้ามืด', type: 'วิดีโอ', url: '', summary: 'ค่อยๆ ตะแคงตัว ลุกนั่งห้อยขา 1–2 นาทีก่อนยืน เพื่อป้องกันความดันตก', reviewed_by: 'พยาบาลวิชาชีพ', reviewed_at: '2026-11-28' },
-        { category: 'แผลกดทับ', title: 'พลิกตัวผู้ป่วยติดเตียงให้ถูกวิธี', type: 'วิดีโอ', url: '', summary: 'พลิกตะแคงตัวทุก 2 ชั่วโมง ใช้หมอนรองปุ่มกระดูก ไม่ลากถูผิวหนัง', reviewed_by: 'พยาบาลวิชาชีพ', reviewed_at: '2026-11-28' },
-        { category: 'การใช้ยา', title: 'จัดยาใส่กล่องรายวัน', type: 'วิดีโอ', url: '', summary: 'แยกตามมื้อเช้า-กลางวัน-เย็น-ก่อนนอน ตรวจสอบวันหมดอายุและขนาดยา', reviewed_by: 'เภสัชกร', reviewed_at: '2026-11-28' },
-        { category: 'อาหาร', title: 'อาหารลดเค็มสำหรับคนเป็นความดัน', type: 'อินโฟกราฟิก', url: '', summary: 'ลดน้ำปลา ซีอิ๊ว อาหารหมักดอง ชิมก่อนปรุง เน้นผักผลไม้ไม่หวานจัด', reviewed_by: 'นักโภชนาการ', reviewed_at: '2026-11-28' },
-        { category: 'ออกกำลังกาย', title: 'ยืดเหยียดบนเก้าอี้ 5 นาที', type: 'วิดีโอ', url: '', summary: 'ทำช้าๆ หายใจเข้าออกสม่ำเสมอ หากเจ็บหรือเวียนหัวให้หยุดทันที', reviewed_by: 'นักกายภาพบำบัด', reviewed_at: '2026-11-28' },
-        { category: 'สมองเสื่อม', title: 'สัญญาณเตือนสมองเสื่อม 10 ข้อ', type: 'อินโฟกราฟิก', url: '', summary: 'หลงลืมเรื่องเพิ่งเกิด ถามซ้ำ หลงทางในที่คุ้นเคย อารมณ์เปลี่ยนไป', reviewed_by: 'พยาบาลวิชาชีพ', reviewed_at: '2026-11-28' },
-        { category: 'สิทธิและสวัสดิการ', title: 'เบี้ยยังชีพและสิทธิ LTC ผู้สูงอายุ', type: 'บทความ', url: '', summary: 'ขั้นตอนขึ้นทะเบียนเบี้ยยังชีพและการขอรับการดูแลระยะยาว (LTC) ที่ อปท./รพ.สต.', reviewed_by: 'นักสังคมสงเคราะห์', reviewed_at: '2026-11-28' },
-        { category: 'ดูแลใจผู้ดูแล', title: 'ผ่อนคลาย 5 นาทีสำหรับผู้ดูแล', type: 'คลิปเสียง', url: '', summary: 'ฝึกหายใจช้าๆ คลายความตึงเครียด และช่องทางขอรับกำลังใจจากทีมสุขภาพ', reviewed_by: 'นักจิตวิทยา', reviewed_at: '2026-11-28' }
+      contents: (window.ONJAI_DEFAULT_CONTENTS && window.ONJAI_DEFAULT_CONTENTS.length) ? window.ONJAI_DEFAULT_CONTENTS : [],
+      learning_logs: [
+        { log_id: 'LL-0001', person_id: 'UJ-0001', user_id: '', role: 'elder', content_id: 'CT-001', category: 'ป้องกันหกล้ม', topic: 'จัดบ้านให้ปลอดภัย ลดการหกล้ม', title: 'การจัดสภาพแวดล้อมที่เหมาะสมต่อผู้สูงอายุ ติดบ้าน ติดเตียง', status: 'completed', datetime: addDays(-1) + ' 10:15:00' },
+        { log_id: 'LL-0002', person_id: 'UJ-0001', user_id: '', role: 'elder', content_id: 'CT-021', category: 'การใช้ยา', topic: 'จัดยาใส่กล่องรายวัน', title: 'ผู้สูงอายุ ควรใช้ยาอย่างไรให้ปลอดภัย (การจัดยาและข้อควรระวัง)', status: 'need_help', datetime: today + ' 09:30:00' }
       ]
     };
   }
@@ -129,7 +123,16 @@
 
     const carerElders = () => {
       const ids = db.care_links.filter(l => l.user_id === me.code).map(l => l.person_id);
-      return db.persons.filter(p => ids.includes(p.person_id));
+      const lls = db.learning_logs || [];
+      return db.persons.filter(p => ids.includes(p.person_id)).map(p => {
+        const mine = lls.filter(l => l.person_id === p.person_id);
+        return Object.assign({}, p, {
+          learning_opened: new Set(mine.map(l => l.content_id)).size,
+          learning_completed: new Set(mine.filter(l => l.status === 'completed').map(l => l.content_id)).size,
+          learning_help: mine.filter(l => l.status === 'need_help').length,
+          last_learning_title: mine.length ? mine[mine.length - 1].title : ''
+        });
+      });
     };
 
     if (action === 'getConfig') {
@@ -267,6 +270,24 @@
       saveDB(db);
       return { ok: true, visit_id };
     }
+    if (action === 'logLearning') {
+      db.learning_logs = db.learning_logs || [];
+      db.learning_logs.push({
+        log_id: 'LL-' + String(db.learning_logs.length + 1).padStart(4, '0'),
+        person_id: isElder ? me.code : (payload.person_id || ''),
+        user_id: isElder ? '' : me.code,
+        role: me.role,
+        content_id: payload.content_id, category: payload.category, topic: payload.topic, title: payload.title,
+        status: payload.status || 'opened', datetime: nowStr()
+      });
+      saveDB(db);
+      return { ok: true, status: payload.status || 'opened', notified: payload.status === 'need_help' ? 1 : 0 };
+    }
+    if (action === 'getLearningLogs') {
+      const lls = db.learning_logs || [];
+      if (payload.person_id && !isElder) return { ok: true, logs: lls.filter(l => l.person_id === payload.person_id) };
+      return { ok: true, logs: lls.filter(l => isElder ? l.person_id === me.code : l.user_id === me.code) };
+    }
     if (action === 'dashboardSummary') {
       if (String(payload.pin) !== '123456') return { ok: false, error: 'รหัส PIN โหมดทดลองคือ 123456' };
       const enriched = db.persons.map(p => {
@@ -274,12 +295,16 @@
         const last = checks[checks.length - 1];
         const openPlans = db.care_plans.filter(pl => pl.person_id === p.person_id && pl.status !== 'เสร็จแล้ว').length;
         const overdue = !p.next_cga_date || p.next_cga_date <= today;
+        const lls = (db.learning_logs || []).filter(l => l.person_id === p.person_id);
         return Object.assign({}, p, {
           overdue_cga: overdue,
           last_checkin_at: last ? last.datetime : '',
           last_checkin_val: last ? last.value : 'ยังไม่เคยเช็กอิน',
           assessment_count: db.assessments.filter(a => a.person_id === p.person_id).length,
-          open_plans: openPlans
+          open_plans: openPlans,
+          learning_opened: new Set(lls.map(l => l.content_id)).size,
+          learning_completed: new Set(lls.filter(l => l.status === 'completed').map(l => l.content_id)).size,
+          learning_help: lls.filter(l => l.status === 'need_help').length
         });
       });
       return {
@@ -298,7 +323,8 @@
           unassessed: enriched.filter(p => !p.adl_group || p.adl_group === 'ยังไม่ประเมิน').length,
           overdue: enriched.filter(p => p.overdue_cga).length,
           carers: db.users.length,
-          sosRecent: db.sos_events
+          sosRecent: db.sos_events,
+          learningRecent: (db.learning_logs || []).slice(-15).reverse()
         }
       };
     }
