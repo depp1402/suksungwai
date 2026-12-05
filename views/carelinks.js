@@ -1,9 +1,9 @@
 /**
- * รายชื่อในความดูแล (Care Links) — ดูสถานะผู้สูงอายุ ประวัติการดูสื่อความรู้ และเพิ่มรหัส UJ-xxxx ได้หลายคนจากใน LINE
+ * รายชื่อในความดูแล (Care Links) — ธีม คลินิกอุ่นใจ (มรกต-กรมท่า) ใช้ไอคอน SVG ทางการ
  */
 window.OnjaiViews = window.OnjaiViews || {};
 window.OnjaiViews.carelinks = function (container, ctx) {
-  const { esc, calcAge, adlBadge, call } = window.OnjaiAPI;
+  const { esc, calcAge, adlBadge, call, icon } = window.OnjaiAPI;
   let elders = ctx.elders || [];
   let msg = '', isErr = false;
   let detailPid = '', detailLogs = [];
@@ -16,10 +16,17 @@ window.OnjaiViews.carelinks = function (container, ctx) {
     render();
   }
 
+  function accentClass(group) {
+    if (group === 'ติดเตียง') return 'card-accent-bed';
+    if (group === 'ติดบ้าน') return 'card-accent-home';
+    if (group === 'ติดสังคม') return 'card-accent-social';
+    return 'card-accent-carer';
+  }
+
   function render() {
     container.innerHTML = `<div class="stack">
       <div>
-        <h1>รายชื่อในความดูแล</h1>
+        <h1 style="display:flex;align-items:center;gap:8px">${icon('users', 24)} รายชื่อในความดูแล</h1>
         <p class="sub">ดูแลอยู่ทั้งหมด ${elders.length} คน · สามารถเพิ่มรหัสผู้สูงอายุ (UJ-xxxx) ได้หลายคน</p>
       </div>
 
@@ -29,7 +36,7 @@ window.OnjaiViews.carelinks = function (container, ctx) {
           <input id="cl-code" type="text" placeholder="เช่น UJ-0004" autocapitalize="characters" style="flex:1">
           <button type="button" class="btn btn-carer" id="cl-add">เพิ่มรายชื่อ</button>
         </div>
-        ${msg ? `<p class="${isErr ? 'err' : 'ok-msg'}" style="margin-top:4px">${esc(msg)}</p>` : ''}
+        ${msg ? `<p class="${isErr ? 'err' : 'ok-msg'}" style="margin-top:4px">${icon(isErr ? 'alert' : 'checkCircle', 16)} <span>${esc(msg)}</span></p>` : ''}
       </div>
 
       <div class="stack-sm">
@@ -39,7 +46,7 @@ window.OnjaiViews.carelinks = function (container, ctx) {
           const lOpen = p.learning_opened || 0;
           const lDone = p.learning_completed || 0;
           const lHelp = p.learning_help || 0;
-          return `<div class="card stack-sm">
+          return `<div class="card ${accentClass(p.adl_group)} stack-sm">
             <div class="row-between">
               <div>
                 <h3 style="font-size:19px">${esc(p.name)}</h3>
@@ -48,26 +55,24 @@ window.OnjaiViews.carelinks = function (container, ctx) {
               ${adlBadge(p.adl_group, p.adl_score)}
             </div>
             ${p.diseases ? `<p class="small">โรคประจำตัว: ${esc(p.diseases)}</p>` : ''}
-            <div class="row-between" style="flex-wrap:wrap;gap:6px;padding-top:4px;border-top:1px solid #F0ECE4">
-              <span class="small">🚶 ก้าวเดินวันนี้: <b>${(p.today_steps || 0).toLocaleString()}</b> ก้าว (เฉลี่ย 7 วัน ${(p.avg7_steps || 0).toLocaleString()})</span>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;background:var(--bg);padding:9px 12px;border-radius:12px;border:1px solid var(--line);font-size:14px">
+              <span style="display:flex;align-items:center;gap:6px">${icon('walk', 16)} วันนี้ <b>${(p.today_steps || 0).toLocaleString()}</b> ก้าว</span>
+              <span style="display:flex;align-items:center;gap:6px">${icon('video', 16)} ดูสื่อ <b>${lOpen}</b> / จบ <b>${lDone}</b></span>
             </div>
-            <div class="row-between" style="flex-wrap:wrap;gap:6px">
-              <span class="small">🎬 สื่อความรู้: เปิดดู <b>${lOpen}</b> · ดูจบ <b>${lDone}</b> เรื่อง${p.last_learning_title ? ' (ล่าสุด: ' + esc(String(p.last_learning_title).slice(0, 26)) + '…)' : ''}</span>
-              ${lHelp > 0 ? `<span class="badge badge-warn">? ขอคำอธิบายเพิ่ม ${lHelp}</span>` : ''}
-            </div>
+            ${lHelp > 0 ? `<div class="card-gold" style="display:flex;align-items:center;gap:8px">${icon('help', 17)} <span>กดขอคำอธิบายเพิ่ม ${lHelp} เรื่อง${p.last_learning_title ? ' · ล่าสุด: ' + esc(String(p.last_learning_title).slice(0, 28)) : ''}</span></div>` : ''}
             ${detailPid === p.person_id ? `<div class="card-soft stack-sm" style="padding:10px 12px">
-              <div class="row-between"><b>ประวัติการดูสื่อความรู้</b><button type="button" class="btn btn-sec btn-sm" id="cl-close-log" style="min-height:34px;font-size:14px;padding:0 10px">ปิด</button></div>
+              <div class="row-between"><b>ประวัติการรับชมสื่อความรู้</b><button type="button" class="btn btn-sec btn-sm" id="cl-close-log" style="min-height:34px;font-size:14px;padding:0 10px">ปิด</button></div>
               ${detailLogs.length ? detailLogs.slice().reverse().slice(0, 10).map(l => `<div class="kv-row" style="padding:6px 0;font-size:14px">
                 <span>${esc(l.title)}<br><span class="small">${esc(String(l.datetime).slice(0, 16))}</span></span>
-                <span class="badge ${l.status === 'need_help' ? 'badge-warn' : l.status === 'completed' ? 'badge-ok' : 'badge-social'}">${l.status === 'need_help' ? 'ขออธิบายเพิ่ม' : l.status === 'completed' ? 'ดูจบแล้ว' : 'เปิดดู'}</span>
+                <span class="badge ${l.status === 'need_help' ? 'badge-gold' : l.status === 'completed' ? 'badge-ok' : 'badge-social'}">${l.status === 'need_help' ? 'ขออธิบายเพิ่ม' : l.status === 'completed' ? 'ดูจบแล้ว' : 'เปิดดู'}</span>
               </div>`).join('') : '<p class="small">ยังไม่เคยเปิดดูสื่อความรู้</p>'}
             </div>` : ''}
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px">
-              <button type="button" class="btn btn-carer btn-sm" data-go="cga" data-pid="${esc(p.person_id)}">ประเมิน CGA</button>
-              <button type="button" class="btn btn-sec btn-sm" data-go="careplan" data-pid="${esc(p.person_id)}">แผนดูแล/เยี่ยมบ้าน</button>
-              <button type="button" class="btn btn-sec btn-sm" data-log="${esc(p.person_id)}">ประวัติการเรียน</button>
-              ${mapLink ? `<a href="${mapLink}" target="_blank" rel="noopener" class="btn btn-sec btn-sm">นำทางไปบ้าน</a>`
-                        : `<button type="button" class="btn btn-sec btn-sm" data-go="health" data-pid="${esc(p.person_id)}">สมุดสุขภาพ</button>`}
+              <button type="button" class="btn btn-carer btn-sm" data-go="cga" data-pid="${esc(p.person_id)}">${icon('clipboard', 16)} ประเมิน CGA</button>
+              <button type="button" class="btn btn-sec btn-sm" data-go="careplan" data-pid="${esc(p.person_id)}">${icon('home', 16)} แผนดูแล/เยี่ยมบ้าน</button>
+              <button type="button" class="btn btn-sec btn-sm" data-log="${esc(p.person_id)}">${icon('video', 16)} ประวัติการเรียน</button>
+              ${mapLink ? `<a href="${mapLink}" target="_blank" rel="noopener" class="btn btn-sec btn-sm">${icon('map', 16)} นำทางไปบ้าน</a>`
+                        : `<button type="button" class="btn btn-sec btn-sm" data-go="health" data-pid="${esc(p.person_id)}">${icon('activity', 16)} สมุดสุขภาพ</button>`}
             </div>
           </div>`;
         }).join('') : '<div class="card"><p class="sub">ยังไม่มีผู้สูงอายุในความดูแล กรอกรหัส UJ-xxxx ด้านบนเพื่อเชื่อมต่อได้เลยค่ะ</p></div>'}

@@ -1,14 +1,12 @@
 /**
- * แผนที่ GIS ชุมชน (Leaflet + OpenStreetMap)
- * หมุดผู้สูงอายุแยกทั้งสีและรูปทรงตามกลุ่ม ADL (ติดสังคม=วงกลมน้ำเงิน, ติดบ้าน=สี่เหลี่ยมส้ม, ติดเตียง=ข้าวหลามตัดแดงเข้ม)
- * แสดงหน่วยบริการ พื้นที่เสี่ยงน้ำท่วม และจำกัดสิทธิ์เห็นพิกัดบ้านเฉพาะผู้ดูแล/เจ้าหน้าที่
+ * แผนที่ GIS ชุมชน (Leaflet + OpenStreetMap) — หมุดแยกสี/รูปทรง ADL + ไอคอน SVG หน่วยบริการ
  */
 window.OnjaiViews = window.OnjaiViews || {};
 window.OnjaiViews.gis = async function (container, ctx) {
-  const { esc, adlBadge, call } = window.OnjaiAPI;
+  const { esc, adlBadge, call, icon } = window.OnjaiAPI;
   container.innerHTML = '<p class="sub">กำลังโหลดแผนที่ GIS...</p>';
   const data = await call('getGisData', {});
-  if (!data.ok) { container.innerHTML = `<div class="card-alert">${esc(data.error)}</div>`; return; }
+  if (!data.ok) { container.innerHTML = `<div class="card-alert">${icon('alert', 18)} ${esc(data.error)}</div>`; return; }
 
   let filterVillage = 'ทั้งหมด';
   let filterGroup = 'ทั้งหมด';
@@ -17,7 +15,7 @@ window.OnjaiViews.gis = async function (container, ctx) {
   let map = null, layerGroup = null;
 
   function makeAdlIcon(group) {
-    let shapeHtml = '<div style="width:18px;height:18px;border-radius:50%;background:#fff;border:3px solid #52606D;box-shadow:0 1px 4px rgba(0,0,0,.35)"></div>';
+    let shapeHtml = '<div style="width:18px;height:18px;border-radius:50%;background:#fff;border:3px solid #4B6360;box-shadow:0 1px 4px rgba(0,0,0,.35)"></div>';
     if (group === 'ติดสังคม') shapeHtml = '<div style="width:20px;height:20px;border-radius:50%;background:#2563EB;border:2.5px solid #fff;box-shadow:0 2px 5px rgba(0,0,0,.35)"></div>';
     else if (group === 'ติดบ้าน') shapeHtml = '<div style="width:19px;height:19px;border-radius:5px;background:#EA580C;border:2.5px solid #fff;box-shadow:0 2px 5px rgba(0,0,0,.35)"></div>';
     else if (group === 'ติดเตียง') shapeHtml = '<div style="width:18px;height:18px;border-radius:3px;background:#9F1239;border:2.5px solid #fff;transform:rotate(45deg);box-shadow:0 2px 5px rgba(0,0,0,.35)"></div>';
@@ -25,10 +23,11 @@ window.OnjaiViews.gis = async function (container, ctx) {
   }
 
   function makePlaceIcon(type) {
-    const label = type === 'จุดอพยพ' ? '⛺' : type === 'โรงพยาบาล' || type === 'รพ.สต.' ? '🏥' : type === 'ร้านยา' ? '💊' : '🏠';
+    const icName = type === 'จุดอพยพ' ? 'tent' : (type === 'โรงพยาบาล' || type === 'รพ.สต.') ? 'hospital' : type === 'ร้านยา' ? 'pill' : 'home';
+    const bg = type === 'จุดอพยพ' ? '#D97706' : '#0B5D51';
     return L.divIcon({
-      html: `<div style="width:28px;height:28px;border-radius:50%;background:#0F766E;color:#fff;display:flex;align-items:center;justify-content:center;font-size:15px;border:2px solid #fff;box-shadow:0 2px 5px rgba(0,0,0,.3)">${label}</div>`,
-      className: '', iconSize: [28, 28], iconAnchor: [14, 14]
+      html: `<div style="width:30px;height:30px;border-radius:50%;background:${bg};color:#fff;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.32)">${icon(icName, 16)}</div>`,
+      className: '', iconSize: [30, 30], iconAnchor: [15, 15]
     });
   }
 
@@ -41,12 +40,12 @@ window.OnjaiViews.gis = async function (container, ctx) {
 
     container.innerHTML = `<div class="stack">
       <div>
-        <h1>แผนที่ GIS ชุมชน</h1>
+        <h1 style="display:flex;align-items:center;gap:8px">${icon('map', 24)} แผนที่ GIS ชุมชน</h1>
         <p class="sub">${data.role === 'elder' ? 'แสดงหน่วยบริการสุขภาพและจุดอพยพใกล้บ้าน' : 'หมุดบ้านแยกสีและรูปทรงตามกลุ่ม ADL พร้อมชั้นข้อมูลพื้นที่เสี่ยงน้ำท่วม'}</p>
       </div>
 
       <div class="card stack-sm" style="padding:12px 14px">
-        <div style="display:flex;flex-wrap:wrap;gap:10px;font-size:14px">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;font-size:14px">
           <span class="badge badge-social"><span class="shape-dot"></span>ติดสังคม</span>
           <span class="badge badge-home"><span class="shape-sq"></span>ติดบ้าน</span>
           <span class="badge badge-bed"><span class="shape-dia"></span>ติดเตียง</span>
@@ -78,7 +77,7 @@ window.OnjaiViews.gis = async function (container, ctx) {
           </div>
           <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px">
             ${adlBadge(p.adl_group, p.adl_score)}
-            ${p.lat && p.lng ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}" target="_blank" rel="noopener" class="small" style="font-weight:600">นำทาง →</a>` : '<span class="small">ยังไม่มีพิกัด</span>'}
+            ${p.lat && p.lng ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}" target="_blank" rel="noopener" class="small" style="font-weight:600">เปิดนำทาง</a>` : '<span class="small">ยังไม่มีพิกัด</span>'}
           </div>
         </div>`).join('')}
       </div>` : ''}
@@ -118,7 +117,7 @@ window.OnjaiViews.gis = async function (container, ctx) {
     elders.forEach(p => {
       if (!p.lat || !p.lng) return;
       L.marker([Number(p.lat), Number(p.lng)], { icon: makeAdlIcon(p.adl_group) })
-        .bindPopup(`<b>${esc(p.name)}</b> (${esc(p.person_id)})<br>กลุ่ม: <b>${esc(p.adl_group || 'ยังไม่ประเมิน')}</b>${p.adl_score !== '' ? ' (' + p.adl_score + '/20)' : ''}<br>ที่อยู่: ${esc(p.village || '')} ${esc(p.house || '')}<br>เช็กอินล่าสุด: ${esc(p.last_checkin)}<br><a href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}" target="_blank" rel="noopener"><b>เปิดนำทาง Google Maps →</b></a>`)
+        .bindPopup(`<b>${esc(p.name)}</b> (${esc(p.person_id)})<br>กลุ่ม: <b>${esc(p.adl_group || 'ยังไม่ประเมิน')}</b>${p.adl_score !== '' ? ' (' + p.adl_score + '/20)' : ''}<br>ที่อยู่: ${esc(p.village || '')} ${esc(p.house || '')}<br>เช็กอินล่าสุด: ${esc(p.last_checkin)}<br><a href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}" target="_blank" rel="noopener"><b>เปิดนำทาง Google Maps</b></a>`)
         .addTo(layerGroup);
     });
   }

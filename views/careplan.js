@@ -3,7 +3,7 @@
  */
 window.OnjaiViews = window.OnjaiViews || {};
 window.OnjaiViews.careplan = async function (container, ctx) {
-  const { esc, thaiDate, adlBadge, call } = window.OnjaiAPI;
+  const { esc, thaiDate, adlBadge, call, icon } = window.OnjaiAPI;
   let pid = ctx.params.pid || (ctx.elders[0] && ctx.elders[0].person_id) || '';
   let tab = 'plan'; // plan | visit
   let plans = [], visits = [], msg = '', photoB64 = '', visitLat = '', visitLng = '';
@@ -68,7 +68,7 @@ window.OnjaiViews.careplan = async function (container, ctx) {
             <p style="font-size:16px">${esc(pl.activity)}</p>
             <div class="row-between">
               <span class="small">ผู้รับผิดชอบ: ${esc(pl.owner || '-')}</span>
-              <button type="button" class="btn btn-sec btn-sm" data-toggle="${esc(pl.plan_id)}">${pl.status === 'เสร็จแล้ว' ? 'ทำอีกครั้ง' : '✓ ทำเสร็จแล้ว'}</button>
+              <button type="button" class="btn btn-sec btn-sm" data-toggle="${esc(pl.plan_id)}">${pl.status === 'เสร็จแล้ว' ? 'ทำอีกครั้ง' : icon('check', 16) + ' ทำเสร็จแล้ว'}</button>
             </div>
           </div>`).join('') : '<div class="card"><p class="sub">ยังไม่มีแผนการดูแล เพิ่มรายการใหม่ด้านล่าง หรือทำประเมิน CGA เพื่อสร้างอัตโนมัติ</p></div>'}
         </div>
@@ -106,7 +106,7 @@ window.OnjaiViews.careplan = async function (container, ctx) {
             <div class="row-between"><b>${thaiDate(v.date)}</b><span class="small">โดย ${esc(v.visitor_id)}</span></div>
             <p class="small">BP: ${esc(v.bp || '-')} · HR: ${esc(v.hr || '-')} · T: ${esc(v.temp || '-')}°C · SpO₂: ${esc(v.spo2 || '-')}%</p>
             ${v.note ? `<p style="font-size:16px">${esc(v.note)}</p>` : ''}
-            ${v.photo_url && v.photo_url !== 'demo-photo' ? `<a href="${esc(v.photo_url)}" target="_blank" rel="noopener" class="small" style="font-weight:600">ดูรูปประกอบใน Google Drive →</a>` : (v.photo_url === 'demo-photo' ? '<span class="small">✓ แนบรูปภาพแล้ว (โหมดทดลอง)</span>' : '')}
+            ${v.photo_url && v.photo_url !== 'demo-photo' ? `<a href="${esc(v.photo_url)}" target="_blank" rel="noopener" class="small" style="font-weight:600">ดูรูปประกอบใน Google Drive</a>` : (v.photo_url === 'demo-photo' ? `<span class="small">${icon('check', 14)} แนบรูปภาพแล้ว (โหมดทดลอง)</span>` : '')}
           </div>`).join('') : '<div class="card"><p class="sub">ยังไม่มีบันทึกเยี่ยมบ้าน</p></div>'}
         </div>`}
     </div>`;

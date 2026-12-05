@@ -1,15 +1,14 @@
 /**
- * หน้าสมุดสุขภาพ (Health Book) — ก้าวเดิน (พร้อมตั้งค่าดึงอัตโนมัติ iPhone/Android + โหมดเดิน GPS) + ความดัน + น้ำตาล + น้ำหนัก
+ * หน้าสมุดสุขภาพ (Health Book) — ก้าวเดิน (Progress Ring + โหมดเดิน GPS + ตั้งค่าดึงอัตโนมัติ iPhone/Android) + ความดัน + น้ำตาล + น้ำหนัก
  */
 window.OnjaiViews = window.OnjaiViews || {};
 window.OnjaiViews.health = async function (container, ctx) {
-  const { esc, call } = window.OnjaiAPI;
+  const { esc, call, icon } = window.OnjaiAPI;
   let targetId = ctx.params.pid || (ctx.elders[0] && ctx.elders[0].person_id) || ctx.me.code;
   let tab = ctx.params.tab === 'steps' ? 'steps' : (ctx.params.tab || 'steps'); // steps | bp | sugar | weight
   let logs = [];
   let stepData = { today_steps: 0, goal: 5000, avg7: 0, sync_token: '', logs: [] };
   let msg = '', isAlert = false, showAutoGuide = false, guideOS = 'ios';
-  // Live GPS Walk Timer state
   let walk = { running: false, startMs: 0, sec: 0, distM: 0, lastPos: null, watchId: null, timerId: null };
 
   async function load() {
@@ -50,12 +49,12 @@ window.OnjaiViews.health = async function (container, ctx) {
     let warnLine = '';
     if (warnVal) {
       const wy = H - pad - ((warnVal - min) / (max - min || 1)) * (H - pad * 2);
-      warnLine = `<line x1="${pad}" y1="${wy}" x2="${W - pad}" y2="${wy}" stroke="#EA580C" stroke-dasharray="5,4" stroke-width="1.5"/><text x="${W - pad}" y="${wy - 4}" text-anchor="end" font-size="11" fill="#9A3412">เกณฑ์ ${warnVal} ${unit}</text>`;
+      warnLine = `<line x1="${pad}" y1="${wy}" x2="${W - pad}" y2="${wy}" stroke="#D97706" stroke-dasharray="5,4" stroke-width="1.5"/><text x="${W - pad}" y="${wy - 4}" text-anchor="end" font-size="11" fill="#92400E">เกณฑ์ ${warnVal} ${unit}</text>`;
     }
     return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
       ${warnLine}
       <path d="${linePath}" fill="none" stroke="#0F766E" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-      ${pts.map(p => `<circle cx="${p.px}" cy="${p.py}" r="5" fill="#0F766E"/><text x="${p.px}" y="${p.py - 9}" text-anchor="middle" font-size="12" font-weight="600" fill="#1F2933">${p.val}${p.v2 ? '/' + p.v2 : ''}</text><text x="${p.px}" y="${H - 4}" text-anchor="middle" font-size="11" fill="#52606D">${p.dt}</text>`).join('')}
+      ${pts.map(p => `<circle cx="${p.px}" cy="${p.py}" r="5" fill="#0F766E"/><text x="${p.px}" y="${p.py - 9}" text-anchor="middle" font-size="12" font-weight="600" fill="#132A27">${p.val}${p.v2 ? '/' + p.v2 : ''}</text><text x="${p.px}" y="${H - 4}" text-anchor="middle" font-size="11" fill="#4B6360">${p.dt}</text>`).join('')}
     </svg>`;
   }
 
@@ -66,16 +65,16 @@ window.OnjaiViews.health = async function (container, ctx) {
     const W = 440, H = 165, pad = 26, bw = Math.min(38, Math.floor((W - pad * 2) / recent.length) - 10);
     const goalY = H - pad - ((goal || 5000) / maxVal) * (H - pad * 2);
     return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
-      ${goal ? `<line x1="${pad}" y1="${goalY}" x2="${W - pad}" y2="${goalY}" stroke="#0F766E" stroke-dasharray="5,4" stroke-width="1.5"/><text x="${W - pad}" y="${goalY - 4}" text-anchor="end" font-size="11" fill="#0F766E">เป้า ${goal.toLocaleString()} ก้าว</text>` : ''}
+      ${goal ? `<line x1="${pad}" y1="${goalY}" x2="${W - pad}" y2="${goalY}" stroke="#D97706" stroke-dasharray="5,4" stroke-width="1.5"/><text x="${W - pad}" y="${goalY - 4}" text-anchor="end" font-size="11" fill="#92400E">เป้า ${goal.toLocaleString()} ก้าว</text>` : ''}
       ${recent.map((r, i) => {
         const st = Number(r.steps) || 0;
         const bh = Math.max(4, (st / maxVal) * (H - pad * 2));
         const x = pad + i * ((W - pad * 2) / recent.length) + 6;
         const y = H - pad - bh;
-        const col = st >= (goal || 5000) ? '#0F766E' : '#38BDF8';
+        const col = st >= (goal || 5000) ? '#0B5D51' : '#149184';
         return `<rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="6" fill="${col}"/>
-          <text x="${x + bw / 2}" y="${y - 5}" text-anchor="middle" font-size="11" font-weight="600" fill="#1F2933">${st >= 1000 ? (st / 1000).toFixed(1) + 'k' : st}</text>
-          <text x="${x + bw / 2}" y="${H - 6}" text-anchor="middle" font-size="11" fill="#52606D">${String(r.date).slice(5, 10)}</text>`;
+          <text x="${x + bw / 2}" y="${y - 5}" text-anchor="middle" font-size="11" font-weight="600" fill="#132A27">${st >= 1000 ? (st / 1000).toFixed(1) + 'k' : st}</text>
+          <text x="${x + bw / 2}" y="${H - 6}" text-anchor="middle" font-size="11" fill="#4B6360">${String(r.date).slice(5, 10)}</text>`;
       }).join('')}
     </svg>`;
   }
@@ -84,8 +83,8 @@ window.OnjaiViews.health = async function (container, ctx) {
     const goal = stepData.goal || 5000;
     const todaySt = stepData.today_steps || 0;
     const pct = Math.min(100, Math.round((todaySt / goal) * 100));
+    const dashOff = Math.round(201 * (1 - pct / 100));
     const estWalkSteps = Math.max(Math.round(walk.distM / 0.65), Math.round(walk.sec * 1.4));
-    const gasUrl = (window.ONJAI_CONFIG && window.ONJAI_CONFIG.GAS_URL) || 'https://script.google.com/macros/s/.../exec';
     const token = stepData.sync_token || 'SK-DEMO1234';
     const androidJson = JSON.stringify({ action: 'syncSteps', sync_token: token, steps: '{steps}', source: 'android_macrodroid' });
 
@@ -93,32 +92,38 @@ window.OnjaiViews.health = async function (container, ctx) {
       <div class="card-soft stack-sm">
         <div class="row-between">
           <div>
-            <span class="small" style="color:var(--teal-d);font-weight:600">ก้าวเดินวันนี้</span>
-            <div style="font-family:'Prompt',sans-serif;font-size:32px;font-weight:600;color:var(--teal);line-height:1.15">${todaySt.toLocaleString()} <span style="font-size:16px;font-weight:400;color:var(--mute)">/ ${goal.toLocaleString()} ก้าว</span></div>
+            <span class="small" style="color:var(--teal-d);font-weight:600;display:flex;align-items:center;gap:5px">${icon('walk', 16)} ก้าวเดินวันนี้</span>
+            <div style="font-family:'Prompt',sans-serif;font-size:34px;font-weight:600;color:var(--teal-d);line-height:1.15;margin-top:2px">${todaySt.toLocaleString()}</div>
+            <div class="small">เป้าหมายประจำวัน ${goal.toLocaleString()} ก้าว</div>
+            <span class="badge ${pct >= 100 ? 'badge-ok' : 'badge-gold'}" style="margin-top:6px">
+              ${pct >= 100 ? icon('award', 14) + ' ถึงเป้าหมายแล้ววันนี้' : icon('award', 14) + ' เฉลี่ย 7 วัน ' + (stepData.avg7 || 0).toLocaleString() + ' ก้าว'}
+            </span>
           </div>
-          <span class="badge ${pct >= 100 ? 'badge-ok' : 'badge-social'}">${pct}%</span>
+          <svg width="82" height="82" viewBox="0 0 80 80" aria-hidden="true">
+            <circle cx="40" cy="40" r="32" fill="none" stroke="#DCECE8" stroke-width="9"/>
+            <circle cx="40" cy="40" r="32" fill="none" stroke="#0F766E" stroke-width="9" stroke-linecap="round" stroke-dasharray="201" stroke-dashoffset="${dashOff}" transform="rotate(-90 40 40)"/>
+            <text x="40" y="45" text-anchor="middle" font-size="16" font-weight="700" fill="#0B5D51">${pct}%</text>
+          </svg>
         </div>
-        <div class="bar"><div style="width:${pct}%"></div></div>
-        <div class="row-between small">
-          <span>เฉลี่ย 7 วัน: <b>${(stepData.avg7 || 0).toLocaleString()} ก้าว/วัน</b></span>
-          <span>ส่งสรุปเข้า LINE อัตโนมัติ 20:00 น.</span>
+        <div class="small" style="padding-top:8px;border-top:1px solid var(--teal-b);display:flex;align-items:center;gap:6px">
+          ${icon('shield', 15)} <span>ระบบส่งสรุปก้าวเดินเข้าแชท LINE อัตโนมัติทุกวันเวลา 20:00 น.</span>
         </div>
       </div>
 
-      ${msg ? `<div class="${isAlert ? 'card-alert' : 'ok-msg'}">${esc(msg)}</div>` : ''}
+      ${msg ? `<div class="${isAlert ? 'card-alert' : 'ok-msg'}">${icon(isAlert ? 'alert' : 'checkCircle', 18)} <span>${esc(msg)}</span></div>` : ''}
 
-      <div class="card stack-sm">
-        <h3>1. โหมดเริ่มเดินออกกำลังกาย (ใช้ได้ทุกเครื่องทันที)</h3>
-        <p class="small">กดเริ่มก่อนออกเดิน ระบบจะจับเวลา วัดระยะทาง GPS และคำนวณก้าวให้โดยอัตโนมัติ</p>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;text-align:center;background:var(--bg);padding:12px;border-radius:12px">
-          <div><span class="small">เวลาที่เดิน</span><div id="wk-time" style="font-family:'Prompt',sans-serif;font-size:24px;font-weight:600;color:var(--teal)">${Math.floor(walk.sec / 60)}:${String(walk.sec % 60).padStart(2, '0')}</div></div>
-          <div><span class="small">ประมาณก้าว / ระยะทาง</span><div id="wk-est" style="font-family:'Prompt',sans-serif;font-size:24px;font-weight:600;color:var(--indigo)">${walk.running ? estWalkSteps.toLocaleString() : 0} ก้าว</div></div>
+      <div class="card card-accent-elder stack-sm">
+        <h3 style="display:flex;align-items:center;gap:8px">${icon('walk', 20)} โหมดเริ่มเดินออกกำลังกาย</h3>
+        <p class="small">กดเริ่มก่อนออกเดิน ระบบจับเวลา วัดระยะทาง GPS และคำนวณก้าวเดินให้โดยอัตโนมัติ</p>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;text-align:center;background:var(--bg);padding:12px;border-radius:12px;border:1px solid var(--line)">
+          <div><span class="small">เวลาที่เดิน</span><div id="wk-time" style="font-family:'Prompt',sans-serif;font-size:24px;font-weight:600;color:var(--teal-d)">${Math.floor(walk.sec / 60)}:${String(walk.sec % 60).padStart(2, '0')}</div></div>
+          <div><span class="small">ประมาณก้าว</span><div id="wk-est" style="font-family:'Prompt',sans-serif;font-size:24px;font-weight:600;color:var(--indigo)">${walk.running ? estWalkSteps.toLocaleString() : 0} ก้าว</div></div>
         </div>
-        <button type="button" class="btn ${walk.running ? 'btn-red' : 'btn-pri'} btn-full" id="wk-toggle">${walk.running ? '■ หยุดและบันทึกก้าวเดิน' : '▶ กดเริ่มเดินออกกำลังกาย'}</button>
+        <button type="button" class="btn ${walk.running ? 'btn-red' : 'btn-pri'} btn-full" id="wk-toggle">${walk.running ? icon('stop', 18) + ' หยุดและบันทึกก้าวเดิน' : icon('play', 18) + ' กดเริ่มเดินออกกำลังกาย'}</button>
       </div>
 
       <div class="card stack-sm">
-        <h3>2. กรอกยอดก้าวประจำวัน (จากนาฬิกาหรือแอปสุขภาพ)</h3>
+        <h3>กรอกยอดก้าวประจำวัน</h3>
         <div style="display:flex;gap:8px">
           <input id="st-inp" type="number" inputmode="numeric" placeholder="เช่น 4200" style="flex:1">
           <button type="button" class="btn btn-pri" id="st-save">บันทึก</button>
@@ -133,52 +138,50 @@ window.OnjaiViews.health = async function (container, ctx) {
         ${svgStepBars(stepData.logs, goal)}
       </div>
 
-      <div class="card stack-sm" style="border-color:var(--indigo)">
+      <div class="card card-accent-carer stack-sm">
         <div class="row-between">
           <div>
-            <h3>3. ตั้งค่าดึงก้าวอัตโนมัติทุกวัน 20:00 น.</h3>
-            <p class="small">ดึงจาก Apple Health (iPhone) หรือ Android อัตโนมัติ ไม่ต้องมากรอกเองทุกวัน</p>
+            <h3 style="display:flex;align-items:center;gap:8px">${icon('phoneDev', 20)} ตั้งค่าดึงก้าวอัตโนมัติ 20:00 น.</h3>
+            <p class="small">เชื่อม Apple Health (iPhone) หรือ Android ไม่ต้องกรอกเองทุกวัน</p>
           </div>
-          <button type="button" class="btn btn-sec btn-sm" id="st-toggle-guide">${showAutoGuide ? 'ซ่อน' : 'ดูวิธีตั้งค่า'}</button>
+          <button type="button" class="btn btn-sec btn-sm" id="st-toggle-guide">${showAutoGuide ? 'ซ่อน' : 'วิธีตั้งค่า'}</button>
         </div>
 
-        ${showAutoGuide ? `<div class="stack-sm" style="margin-top:8px;padding-top:10px;border-top:1px solid var(--line)">
+        ${showAutoGuide ? `<div class="stack-sm" style="margin-top:8px;padding-top:12px;border-top:1px solid var(--line)">
           <div class="card-carer stack-sm" style="padding:12px">
-            <span class="small"><b>รหัสเชื่อมต่อประจำตัว (Sync Token) ของคุณ:</b></span>
+            <span class="small"><b>รหัสเชื่อมต่อประจำตัว (Sync Token):</b></span>
             <div class="row-between">
               <code style="font-size:20px;font-weight:700;color:var(--indigo)">${esc(token)}</code>
-              <button type="button" class="btn btn-carer btn-sm" id="cp-token">คัดลอกรหัส</button>
+              <button type="button" class="btn btn-carer btn-sm" id="cp-token">${icon('copy', 15)} คัดลอกรหัส</button>
             </div>
-            <button type="button" class="btn btn-sec btn-sm btn-full" id="cp-url">คัดลอกลิงก์รับข้อมูล (Webhook URL)</button>
+            <button type="button" class="btn btn-sec btn-sm btn-full" id="cp-url">${icon('copy', 15)} คัดลอกลิงก์รับข้อมูล (Webhook URL)</button>
           </div>
 
           <div class="tabs">
-            <button type="button" class="tab-btn ${guideOS === 'ios' ? 'active' : ''}" data-os="ios">📱 iPhone (Apple Health)</button>
-            <button type="button" class="tab-btn ${guideOS === 'android' ? 'active' : ''}" data-os="android">🤖 Android (ฟรี)</button>
+            <button type="button" class="tab-btn ${guideOS === 'ios' ? 'active' : ''}" data-os="ios">${icon('phoneDev', 16)} iPhone (Apple Health)</button>
+            <button type="button" class="tab-btn ${guideOS === 'android' ? 'active' : ''}" data-os="android">${icon('phoneDev', 16)} Android (ฟรี)</button>
           </div>
 
           ${guideOS === 'ios' ? `<ol style="margin:4px 0;padding-left:20px;font-size:15px;line-height:1.7">
-            <li>เปิดแอป <b>คำสั่งลัด (Shortcuts)</b> ที่มีติดเครื่อง iPhone → แท็บ <b>การทำงานอัตโนมัติ (Automation)</b> → กด <b>+</b></li>
+            <li>เปิดแอป <b>คำสั่งลัด (Shortcuts)</b> ที่ติดมากับ iPhone → แท็บ <b>การทำงานอัตโนมัติ (Automation)</b> → กด <b>+</b></li>
             <li>เลือก <b>เวลาของวัน (Time of Day)</b> → ตั้ง <b>19:55 น. ทุกวัน</b> → เลือก <b>สั่งทำงานทันที (Run Immediately)</b></li>
             <li>เพิ่มคำสั่ง <b>ค้นหาตัวอย่างสุขภาพ (Find Health Samples)</b>: ประเภท = <b>จำนวนก้าว (Steps)</b>, วันที่เริ่มต้น = <b>วันนี้</b> → เพิ่มคำสั่ง <b>คำนวณสถิติ (Calculate Statistics)</b> เลือก <b>ผลรวม (Sum)</b></li>
             <li>เพิ่มคำสั่ง <b>รับเนื้อหาของ URL (Get Contents of URL)</b>:
-              <br>• URL: วางลิงก์ที่คัดลอกด้านบน
-              <br>• วิธีการ: <b>POST</b> · เนื้อหาคำขอ: <b>JSON</b>
-              <br>• ใส่ 4 ช่อง: <code>action</code> = <code>syncSteps</code>, <code>sync_token</code> = <code>${esc(token)}</code>, <code>steps</code> = (ผลรวมก้าว), <code>source</code> = <code>apple_health</code>
+              <br>URL: วางลิงก์ที่คัดลอกด้านบน · วิธีการ: <b>POST</b> · เนื้อหาคำขอ: <b>JSON</b>
+              <br>ใส่ 4 ช่อง: <code>action</code> = <code>syncSteps</code>, <code>sync_token</code> = <code>${esc(token)}</code>, <code>steps</code> = (ผลรวมก้าว), <code>source</code> = <code>apple_health</code>
             </li>
-            <li>กดเสร็จสิ้น! ทุกวัน 19:55 น. iPhone จะส่งยอดก้าวเข้าฐานข้อมูล และ 20:00 น. LINE <b>สุขสูงวัย</b> จะส่งการ์ดสรุปให้เองทุกวันค่ะ</li>
+            <li>กดเสร็จสิ้น ทุกวัน 19:55 น. iPhone จะส่งยอดก้าวเข้าฐานข้อมูล และ 20:00 น. LINE <b>สุขสูงวัย</b> จะส่งการ์ดสรุปให้โดยอัตโนมัติ</li>
           </ol>` : `<ol style="margin:4px 0;padding-left:20px;font-size:15px;line-height:1.7">
-            <li>โหลดแอปฟรี <b>MacroDroid</b> จาก Play Store (อนุญาตสิทธิ์ Physical Activity เพื่ออ่านตัวนับก้าวในเครื่อง)</li>
+            <li>ติดตั้งแอปฟรี <b>MacroDroid</b> จาก Play Store (อนุญาตสิทธิ์ Physical Activity เพื่ออ่านตัวนับก้าวในเครื่อง)</li>
             <li>กด <b>Add Macro</b> → ช่อง <b>Triggers</b> เลือก <b>Date/Time > Day/Time</b> ตั้งเวลา <b>19:55 น. ทุกวัน</b></li>
             <li>ช่อง <b>Actions</b> เลือก <b>Web Interactions > HTTP Request</b>:
-              <br>• Method: <b>POST</b> · URL: วางลิงก์ที่คัดลอกด้านบน
-              <br>• Content Type: <code>text/plain</code>
-              <br>• Body Text: กดคัดลอกด้านล่างไปวางได้เลย (ตัวแปร <code>{steps}</code> จะดึงยอดก้าวของเครื่องให้อัตโนมัติ!)
+              <br>Method: <b>POST</b> · URL: วางลิงก์ที่คัดลอกด้านบน · Content Type: <code>text/plain</code>
+              <br>Body Text: คัดลอกด้านล่างไปวาง (ตัวแปร <code>{steps}</code> จะดึงยอดก้าวของเครื่องให้อัตโนมัติ)
             </li>
-            <li>กดบันทึก Macro → ทุกวัน 19:55 น. Android จะส่งยอดก้าวเข้า Google Sheet และ 20:00 น. LINE จะส่งการ์ดสรุปให้ทันทีค่ะ</li>
+            <li>กดบันทึก Macro ทุกวัน 19:55 น. Android จะส่งยอดก้าวเข้า Google Sheet และ 20:00 น. LINE จะส่งการ์ดสรุปให้โดยอัตโนมัติ</li>
           </ol>
-          <button type="button" class="btn btn-sec btn-sm btn-full" id="cp-android-json">คัดลอก Body สำหรับ Android MacroDroid</button>
-          <pre style="font-size:12px;background:var(--bg);padding:10px;border-radius:10px;overflow-x:auto;margin:0">${esc(androidJson)}</pre>`}
+          <button type="button" class="btn btn-sec btn-sm btn-full" id="cp-android-json">${icon('copy', 15)} คัดลอก Body สำหรับ Android MacroDroid</button>
+          <pre style="font-size:12px;background:var(--bg);padding:10px;border-radius:10px;overflow-x:auto;margin:0;border:1px solid var(--line)">${esc(androidJson)}</pre>`}
         </div>` : ''}
       </div>
     </div>`;
@@ -190,32 +193,35 @@ window.OnjaiViews.health = async function (container, ctx) {
 
     const filtered = logs.filter(l => l.type === tab).slice(-7);
     const meta = {
-      bp: { title: 'ความดันโลหิต', unit: 'mmHg', warn: 140 },
-      sugar: { title: 'น้ำตาลในเลือด', unit: 'mg/dL', warn: 140 },
-      weight: { title: 'น้ำหนักตัว', unit: 'กก.', warn: null }
+      bp: { title: 'ความดันโลหิต', unit: 'mmHg', warn: 140, ic: 'activity' },
+      sugar: { title: 'น้ำตาลในเลือด', unit: 'mg/dL', warn: 140, ic: 'droplet' },
+      weight: { title: 'น้ำหนักตัว', unit: 'กก.', warn: null, ic: 'scale' }
     }[tab];
 
     container.innerHTML = `<div class="stack">
-      <div><h1>สมุดสุขภาพ</h1><p class="sub">ติดตามก้าวเดิน ความดัน น้ำตาล น้ำหนัก พร้อมแจ้งเตือนอัตโนมัติ</p></div>
+      <div>
+        <h1 style="display:flex;align-items:center;gap:8px">${icon('activity', 24)} สมุดสุขภาพ</h1>
+        <p class="sub">ติดตามก้าวเดิน ความดัน น้ำตาล น้ำหนัก พร้อมแจ้งเตือนอัตโนมัติ</p>
+      </div>
       ${elderSelector}
       <div class="tabs" style="grid-template-columns:repeat(4,1fr)">
-        <button type="button" class="tab-btn ${tab === 'steps' ? 'active' : ''}" data-tab="steps" style="font-size:15px">ก้าวเดิน</button>
-        <button type="button" class="tab-btn ${tab === 'bp' ? 'active' : ''}" data-tab="bp" style="font-size:15px">ความดัน</button>
-        <button type="button" class="tab-btn ${tab === 'sugar' ? 'active' : ''}" data-tab="sugar" style="font-size:15px">น้ำตาล</button>
-        <button type="button" class="tab-btn ${tab === 'weight' ? 'active' : ''}" data-tab="weight" style="font-size:15px">น้ำหนัก</button>
+        <button type="button" class="tab-btn ${tab === 'steps' ? 'active' : ''}" data-tab="steps" style="font-size:14px">${icon('walk', 15)} ก้าวเดิน</button>
+        <button type="button" class="tab-btn ${tab === 'bp' ? 'active' : ''}" data-tab="bp" style="font-size:14px">${icon('activity', 15)} ความดัน</button>
+        <button type="button" class="tab-btn ${tab === 'sugar' ? 'active' : ''}" data-tab="sugar" style="font-size:14px">${icon('droplet', 15)} น้ำตาล</button>
+        <button type="button" class="tab-btn ${tab === 'weight' ? 'active' : ''}" data-tab="weight" style="font-size:14px">${icon('scale', 15)} น้ำหนัก</button>
       </div>
 
       ${tab === 'steps' ? renderStepsTab() : `
-      <div class="card stack">
-        <h2>บันทึก${meta.title}</h2>
+      <div class="card card-accent-elder stack">
+        <h2 style="display:flex;align-items:center;gap:8px">${icon(meta.ic, 20)} บันทึก${meta.title}</h2>
         ${tab === 'bp' ? `
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
             <div class="field"><label for="hl-v1">ตัวบน (SYS)</label><input id="hl-v1" type="number" inputmode="numeric" placeholder="125"></div>
             <div class="field"><label for="hl-v2">ตัวล่าง (DIA)</label><input id="hl-v2" type="number" inputmode="numeric" placeholder="80"></div>
           </div>` : `
           <div class="field"><label for="hl-v1">${meta.title} (${meta.unit})</label><input id="hl-v1" type="number" step="0.1" inputmode="decimal" placeholder="${tab === 'sugar' ? '115' : '56.5'}"></div>`}
-        <button type="button" class="btn btn-pri btn-full" id="hl-save">บันทึกค่า</button>
-        ${msg ? `<div class="${isAlert ? 'card-alert' : 'ok-msg'}">${esc(msg)}</div>` : ''}
+        <button type="button" class="btn btn-pri btn-full" id="hl-save">${icon('checkCircle', 18)} บันทึกค่าสุขภาพ</button>
+        ${msg ? `<div class="${isAlert ? 'card-alert' : 'ok-msg'}">${icon(isAlert ? 'alert' : 'checkCircle', 18)} <span>${esc(msg)}</span></div>` : ''}
       </div>
 
       <div class="card stack-sm">
@@ -249,7 +255,7 @@ window.OnjaiViews.health = async function (container, ctx) {
           stopWalkTimer();
           walk.sec = 0; walk.distM = 0; walk.lastPos = null;
           const r = await call('syncSteps', { person_id: targetId, steps: estSteps, distance_m: distM, duration_min: durMin, source: 'liff_walk', add_mode: true });
-          if (r.ok) { msg = `บันทึกการเดินเพิ่ม ${estSteps.toLocaleString()} ก้าวแล้ว (รวมวันนี้ ${r.steps.toLocaleString()} ก้าว) 🎉`; isAlert = false; await load(); }
+          if (r.ok) { msg = `บันทึกการเดินเพิ่ม ${estSteps.toLocaleString()} ก้าวแล้ว (รวมวันนี้ ${r.steps.toLocaleString()} ก้าว)`; isAlert = false; await load(); }
         } else {
           walk.running = true; walk.startMs = Date.now(); walk.sec = 0; walk.distM = 0; walk.lastPos = null;
           render();
@@ -289,7 +295,7 @@ window.OnjaiViews.health = async function (container, ctx) {
       container.querySelectorAll('[data-os]').forEach(b => b.onclick = () => { guideOS = b.dataset.os; render(); });
       const copyTxt = (txt, label) => {
         navigator.clipboard && navigator.clipboard.writeText(txt);
-        msg = 'คัดลอก ' + label + ' แล้วค่ะ'; isAlert = false; render();
+        msg = 'คัดลอก ' + label + ' เรียบร้อยแล้ว'; isAlert = false; render();
       };
       const cpTk = container.querySelector('#cp-token');
       if (cpTk) cpTk.onclick = () => copyTxt(stepData.sync_token || '', 'Sync Token');
