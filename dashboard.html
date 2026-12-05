@@ -18,21 +18,26 @@
 <script src="./api.js"></script>
 <script>
 (function () {
-  const { DEMO, call, esc, thaiDate, calcAge, adlBadge } = window.OnjaiAPI;
+  const { DEMO, call, esc, thaiDate, calcAge, adlBadge, icon } = window.OnjaiAPI;
   const root = document.getElementById('dash-app');
   let pin = sessionStorage.getItem('onjai_dash_pin') || (DEMO ? '123456' : '');
   let state = { data: null, vFilter: 'ทั้งหมด', gFilter: 'ทั้งหมด', onlyOverdue: false, q: '', err: '' };
   let map = null, layerGroup = null;
 
   function renderLogin() {
-    root.innerHTML = `<div style="max-width:420px;margin:60px auto" class="card stack">
-      <h1>Dashboard เจ้าหน้าที่</h1>
-      <p class="sub">สุขสูงวัย · เข้าสู่ระบบด้วยรหัส PIN เจ้าหน้าที่</p>
-      ${DEMO ? '<div class="ok-msg">โหมดทดลอง: ใช้รหัส PIN <b>123456</b></div>' : ''}
+    root.innerHTML = `<div style="max-width:440px;margin:60px auto" class="card stack">
+      <div style="display:flex;align-items:center;gap:12px">
+        <div style="width:48px;height:48px;border-radius:14px;background:var(--grad-carer);color:#fff;display:flex;align-items:center;justify-content:center">${icon('hospital', 24)}</div>
+        <div>
+          <h1>Dashboard เจ้าหน้าที่</h1>
+          <p class="small">ระบบดูแลผู้สูงอายุ สุขสูงวัย</p>
+        </div>
+      </div>
+      ${DEMO ? `<div class="ok-msg">${icon('shield', 18)} <span>โหมดทดลอง: ใช้รหัส PIN <b>123456</b></span></div>` : ''}
       <div class="field"><label for="d-pin">รหัส PIN เจ้าหน้าที่</label><input id="d-pin" type="password" inputmode="numeric" value="${esc(pin)}" placeholder="กรอกรหัส PIN"></div>
-      ${state.err ? `<p class="err">${esc(state.err)}</p>` : ''}
-      <button type="button" class="btn btn-carer btn-full" id="d-login">เข้าสู่ระบบ</button>
-      <a href="./index.html" class="btn btn-sec btn-full">กลับไปหน้า LIFF</a>
+      ${state.err ? `<p class="err">${icon('alert', 18)} ${esc(state.err)}</p>` : ''}
+      <button type="button" class="btn btn-carer btn-full" id="d-login">${icon('shield', 18)} เข้าสู่ระบบเจ้าหน้าที่</button>
+      <a href="./index.html" class="btn btn-sec btn-full">${icon('arrowLeft', 18)} กลับไปหน้า LIFF</a>
     </div>`;
     root.querySelector('#d-login').onclick = async () => {
       pin = root.querySelector('#d-pin').value.trim();
@@ -74,36 +79,54 @@
       const rowObj = Object.assign({}, p, { age: calcAge(p.dob) });
       csvRows.push(headers.map(h => '"' + String(rowObj[h] == null ? '' : rowObj[h]).replace(/"/g, '""') + '"').join(','));
     });
-    // ใส่ UTF-8 BOM เพื่อให้เปิดภาษาไทยใน Microsoft Excel ได้ถูกต้องทันที
     const blob = new Blob(['\uFEFF' + csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = (deidentified ? 'onjai_research_deidentified_' : 'onjai_elders_') + new Date().toISOString().slice(0, 10) + '.csv';
+    a.download = (deidentified ? 'suksungwai_research_deidentified_' : 'suksungwai_elders_') + new Date().toISOString().slice(0, 10) + '.csv';
     a.click();
   }
 
   function render() {
     const d = state.data, c = d.counts, list = filteredPersons();
     root.innerHTML = `<div class="stack">
-      <div class="row-between" style="flex-wrap:wrap">
-        <div>
-          <h1>Dashboard เจ้าหน้าที่ · ${esc(d.org_name)}</h1>
-          <p class="sub">ภาพรวมผู้สูงอายุ แผนที่ GIS รายชื่อถึงรอบประเมิน CGA และส่งออก Excel (CSV)</p>
+      <div class="dash-hero">
+        <div style="display:flex;align-items:center;gap:14px">
+          <div style="width:50px;height:50px;border-radius:14px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.3);display:flex;align-items:center;justify-content:center">${icon('hospital', 26)}</div>
+          <div>
+            <h1>Dashboard เจ้าหน้าที่ · ${esc(d.org_name)}</h1>
+            <p>ภาพรวมผู้สูงอายุ แผนที่ GIS ก้าวเดิน การเรียนรู้เชิงรุก และส่งออกข้อมูล Excel (CSV)</p>
+          </div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <a href="./index.html" class="btn btn-sec btn-sm">เปิดหน้า LIFF</a>
-          <button type="button" class="btn btn-pri btn-sm" id="exp-full">ส่งออก Excel (CSV)</button>
-          <button type="button" class="btn btn-carer btn-sm" id="exp-research" title="ตัดชื่อ เบอร์โทร และพิกัดบ้านออก ตามหลัก PDPA/จริยธรรมวิจัย">ส่งออกเพื่อวิจัย (ไม่ระบุตัวตน)</button>
-          <button type="button" class="btn btn-sec btn-sm" id="d-refresh">รีเฟรช</button>
+          <a href="./index.html" class="btn-top-close">${icon('phoneDev', 16)} หน้า LIFF</a>
+          <button type="button" class="btn btn-pri btn-sm" id="exp-full">${icon('download', 16)} ส่งออก Excel (CSV)</button>
+          <button type="button" class="btn btn-gold btn-sm" id="exp-research" title="ตัดชื่อ เบอร์โทร และพิกัดบ้านออก ตามหลัก PDPA/จริยธรรมวิจัย">${icon('shield', 16)} ส่งออกเพื่อวิจัย</button>
+          <button type="button" class="btn-top-close" id="d-refresh">${icon('refresh', 16)} รีเฟรช</button>
         </div>
       </div>
 
       <div class="kpi-grid">
-        <div class="kpi-card"><span class="small">ผู้สูงอายุทั้งหมด</span><span class="kpi-val">${c.total}</span><span class="small">อสม./ผู้ดูแล ${c.carers} คน</span></div>
-        <div class="kpi-card" style="border-top:4px solid var(--adl-social)"><span class="small">ติดสังคม (ADL 12–20)</span><span class="kpi-val" style="color:var(--adl-social)">${c.social}</span></div>
-        <div class="kpi-card" style="border-top:4px solid var(--adl-home)"><span class="small">ติดบ้าน (ADL 5–11)</span><span class="kpi-val" style="color:var(--adl-home)">${c.home}</span></div>
-        <div class="kpi-card" style="border-top:4px solid var(--adl-bed)"><span class="small">ติดเตียง (ADL 0–4)</span><span class="kpi-val" style="color:var(--adl-bed)">${c.bedridden}</span></div>
-        <div class="kpi-card" style="border-top:4px solid #D97706"><span class="small">ถึงรอบ/ยังไม่ประเมิน CGA</span><span class="kpi-val" style="color:#B45309">${c.overdue}</span></div>
+        <div class="kpi-card" style="border-top:4px solid var(--teal)">
+          <span class="small" style="display:flex;align-items:center;gap:6px">${icon('users', 16)} ผู้สูงอายุทั้งหมด</span>
+          <span class="kpi-val" style="color:var(--teal-d)">${c.total}</span>
+          <span class="small">อสม./ผู้ดูแล ${c.carers} คน</span>
+        </div>
+        <div class="kpi-card" style="border-top:4px solid var(--adl-social)">
+          <span class="small" style="display:flex;align-items:center;gap:6px"><span class="shape-dot"></span> ติดสังคม (ADL 12–20)</span>
+          <span class="kpi-val" style="color:var(--adl-social)">${c.social}</span>
+        </div>
+        <div class="kpi-card" style="border-top:4px solid var(--adl-home)">
+          <span class="small" style="display:flex;align-items:center;gap:6px"><span class="shape-sq"></span> ติดบ้าน (ADL 5–11)</span>
+          <span class="kpi-val" style="color:var(--adl-home)">${c.home}</span>
+        </div>
+        <div class="kpi-card" style="border-top:4px solid var(--adl-bed)">
+          <span class="small" style="display:flex;align-items:center;gap:6px"><span class="shape-dia"></span> ติดเตียง (ADL 0–4)</span>
+          <span class="kpi-val" style="color:var(--adl-bed)">${c.bedridden}</span>
+        </div>
+        <div class="kpi-card" style="border-top:4px solid var(--gold)">
+          <span class="small" style="display:flex;align-items:center;gap:6px">${icon('clipboard', 16)} ถึงรอบ/ยังไม่ประเมิน CGA</span>
+          <span class="kpi-val" style="color:var(--gold-t)">${c.overdue}</span>
+        </div>
       </div>
 
       <div class="card" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
@@ -123,31 +146,31 @@
       <div class="dash-grid">
         <div class="card stack-sm">
           <div class="row-between">
-            <h2>แผนที่ GIS ชุมชน (${list.length} คน)</h2>
-            <span class="small">สีฟ้าโปร่งแสง = พื้นที่เสี่ยงน้ำท่วม</span>
+            <h2 style="display:flex;align-items:center;gap:8px">${icon('map', 20)} แผนที่ GIS ชุมชน (${list.length} คน)</h2>
+            <span class="small">เขตสีฟ้าโปร่งแสง = พื้นที่เสี่ยงน้ำท่วม</span>
           </div>
           <div id="dash-map" class="map-box" style="height:440px"></div>
         </div>
 
         <div class="stack">
-          <div class="card stack-sm">
-            <h2>แจ้งเตือนขอความช่วยเหลือ (SOS) ล่าสุด</h2>
+          <div class="card card-accent-bed stack-sm">
+            <h2 style="display:flex;align-items:center;gap:8px;color:var(--red)">${icon('phone', 20)} แจ้งเตือนขอความช่วยเหลือ (SOS) ล่าสุด</h2>
             ${(c.sosRecent && c.sosRecent.length) ? c.sosRecent.map(s => `<div class="kv-row">
               <div><b>${esc(s.person_id)}</b> · ${esc(String(s.datetime).slice(0, 16))}<br><span class="small">${esc(s.outcome || 'รอติดตามผล')}</span></div>
-              ${s.lat && s.lng ? `<a href="https://www.google.com/maps?q=${s.lat},${s.lng}" target="_blank" rel="noopener" class="small" style="font-weight:600">พิกัด →</a>` : ''}
+              ${s.lat && s.lng ? `<a href="https://www.google.com/maps?q=${s.lat},${s.lng}" target="_blank" rel="noopener" class="small" style="font-weight:600">เปิดพิกัด</a>` : ''}
             </div>`).join('') : '<p class="small">ยังไม่มีเหตุ SOS</p>'}
           </div>
 
-          <div class="card stack-sm">
-            <h2>การเรียนสื่อความรู้ล่าสุด</h2>
+          <div class="card card-accent-elder stack-sm">
+            <h2 style="display:flex;align-items:center;gap:8px">${icon('video', 20)} การเรียนสื่อความรู้ล่าสุด</h2>
             ${(c.learningRecent && c.learningRecent.length) ? c.learningRecent.slice(0, 6).map(l => `<div class="kv-row">
               <div><b>${esc(l.person_id || l.user_id || '-')}</b> · ${esc(String(l.title || '').slice(0, 38))}<br><span class="small">${esc(l.category || '')} · ${esc(String(l.datetime || '').slice(0, 16))}</span></div>
               <span class="badge ${l.status === 'need_help' ? 'badge-warn' : l.status === 'completed' ? 'badge-ok' : 'badge-social'}">${l.status === 'need_help' ? 'ขออธิบายเพิ่ม' : l.status === 'completed' ? 'ดูจบแล้ว' : 'เปิดดู'}</span>
             </div>`).join('') : '<p class="small">ยังไม่มีประวัติการเปิดดูสื่อ</p>'}
           </div>
 
-          <div class="card stack-sm">
-            <h2>สรุปตามหมู่บ้าน</h2>
+          <div class="card card-accent-carer stack-sm">
+            <h2 style="display:flex;align-items:center;gap:8px">${icon('home', 20)} สรุปตามหมู่บ้าน</h2>
             ${(d.villages || []).map(v => {
               const vp = d.persons.filter(p => p.village === v);
               const bed = vp.filter(p => p.adl_group === 'ติดเตียง').length;
@@ -169,7 +192,7 @@
               <td>${calcAge(p.dob) || '-'}</td>
               <td>${esc(p.village || '-')} ${esc(p.house || '')}</td>
               <td>${adlBadge(p.adl_group, p.adl_score)}</td>
-              <td>${p.overdue_cga ? '<span class="badge badge-warn">ถึงรอบประเมิน</span>' : thaiDate(p.next_cga_date)}</td>
+              <td>${p.overdue_cga ? '<span class="badge badge-gold">ถึงรอบประเมิน</span>' : thaiDate(p.next_cga_date)}</td>
               <td>${esc(p.last_checkin_val)}<br><span class="small">${esc(String(p.last_checkin_at || '').slice(0, 16))}</span></td>
               <td><b>${(p.today_steps || 0).toLocaleString()}</b><br><span class="small">เฉลี่ย ${(p.avg7_steps || 0).toLocaleString()}</span></td>
               <td>ดู ${p.learning_opened || 0} / จบ ${p.learning_completed || 0}${p.learning_help ? '<br><span class="badge badge-warn">ขออธิบายเพิ่ม ' + p.learning_help + '</span>' : ''}</td>
@@ -203,9 +226,10 @@
     }
     (d.places || []).forEach(pl => {
       if (!pl.lat || !pl.lng) return;
-      const emoji = pl.type === 'จุดอพยพ' ? '⛺' : pl.type === 'ร้านยา' ? '💊' : '🏥';
-      const icon = L.divIcon({ html: `<div style="width:26px;height:26px;border-radius:50%;background:#0F766E;color:#fff;display:flex;align-items:center;justify-content:center;font-size:14px;border:2px solid #fff">${emoji}</div>`, className: '', iconSize: [26, 26], iconAnchor: [13, 13] });
-      L.marker([Number(pl.lat), Number(pl.lng)], { icon }).bindPopup(`<b>${esc(pl.name)}</b><br>${esc(pl.type)}`).addTo(layerGroup);
+      const icName = pl.type === 'จุดอพยพ' ? 'tent' : pl.type === 'ร้านยา' ? 'pill' : pl.type === 'โรงพยาบาล' || pl.type === 'รพ.สต.' ? 'hospital' : 'home';
+      const bg = pl.type === 'จุดอพยพ' ? '#D97706' : '#0B5D51';
+      const mIcon = L.divIcon({ html: `<div style="width:28px;height:28px;border-radius:50%;background:${bg};color:#fff;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 2px 5px rgba(0,0,0,.3)">${icon(icName, 15)}</div>`, className: '', iconSize: [28, 28], iconAnchor: [14, 14] });
+      L.marker([Number(pl.lat), Number(pl.lng)], { icon: mIcon }).bindPopup(`<b>${esc(pl.name)}</b><br>${esc(pl.type)}`).addTo(layerGroup);
     });
     list.forEach(p => {
       if (!p.lat || !p.lng) return;
@@ -213,8 +237,8 @@
       if (p.adl_group === 'ติดสังคม') html = '<div style="width:20px;height:20px;border-radius:50%;background:#2563EB;border:2px solid #fff"></div>';
       else if (p.adl_group === 'ติดบ้าน') html = '<div style="width:19px;height:19px;border-radius:5px;background:#EA580C;border:2px solid #fff"></div>';
       else if (p.adl_group === 'ติดเตียง') html = '<div style="width:18px;height:18px;border-radius:3px;background:#9F1239;border:2px solid #fff;transform:rotate(45deg)"></div>';
-      const icon = L.divIcon({ html, className: '', iconSize: [22, 22], iconAnchor: [11, 11] });
-      L.marker([Number(p.lat), Number(p.lng)], { icon })
+      const mIcon = L.divIcon({ html, className: '', iconSize: [22, 22], iconAnchor: [11, 11] });
+      L.marker([Number(p.lat), Number(p.lng)], { icon: mIcon })
         .bindPopup(`<b>${esc(p.name)}</b> (${esc(p.person_id)})<br>กลุ่ม: <b>${esc(p.adl_group)}</b><br>${esc(p.village)} ${esc(p.house || '')}`)
         .addTo(layerGroup);
     });
