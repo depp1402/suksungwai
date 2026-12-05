@@ -49,6 +49,9 @@ window.OnjaiViews.carelinks = function (container, ctx) {
             </div>
             ${p.diseases ? `<p class="small">โรคประจำตัว: ${esc(p.diseases)}</p>` : ''}
             <div class="row-between" style="flex-wrap:wrap;gap:6px;padding-top:4px;border-top:1px solid #F0ECE4">
+              <span class="small">🚶 ก้าวเดินวันนี้: <b>${(p.today_steps || 0).toLocaleString()}</b> ก้าว (เฉลี่ย 7 วัน ${(p.avg7_steps || 0).toLocaleString()})</span>
+            </div>
+            <div class="row-between" style="flex-wrap:wrap;gap:6px">
               <span class="small">🎬 สื่อความรู้: เปิดดู <b>${lOpen}</b> · ดูจบ <b>${lDone}</b> เรื่อง${p.last_learning_title ? ' (ล่าสุด: ' + esc(String(p.last_learning_title).slice(0, 26)) + '…)' : ''}</span>
               ${lHelp > 0 ? `<span class="badge badge-warn">? ขอคำอธิบายเพิ่ม ${lHelp}</span>` : ''}
             </div>
