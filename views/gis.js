@@ -12,7 +12,7 @@ window.OnjaiViews.gis = async function (container, ctx) {
   let filterGroup = 'ทั้งหมด';
   let showPlaces = true;
   let showFlood = true;
-  let map = null, layerGroup = null;
+  let map = null, layerGroup = null, myLocLayer = null, lastElderPts = [];
 
   function makeAdlIcon(group) {
     let shapeHtml = '<div style="width:18px;height:18px;border-radius:50%;background:#fff;border:3px solid #4B6360;box-shadow:0 1px 4px rgba(0,0,0,.35)"></div>';
@@ -64,6 +64,11 @@ window.OnjaiViews.gis = async function (container, ctx) {
           <label style="display:flex;align-items:center;gap:6px;font-weight:400"><input type="checkbox" id="gis-pl" ${showPlaces ? 'checked' : ''} style="width:20px;height:20px"> หน่วยบริการ/จุดอพยพ</label>
           <label style="display:flex;align-items:center;gap:6px;font-weight:400"><input type="checkbox" id="gis-fl" ${showFlood ? 'checked' : ''} style="width:20px;height:20px"> พื้นที่เสี่ยงน้ำท่วม</label>
         </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
+          <button type="button" class="btn btn-pri btn-sm" id="gis-my-loc">${icon('map', 15)} ตำแหน่งฉันตอนนี้ (GPS)</button>
+          ${data.role !== 'elder' ? `<button type="button" class="btn btn-sec btn-sm" id="gis-fit-elders">${icon('users', 15)} รวมหมุดผู้สูงอายุ</button>` : ''}
+        </div>
+        <div id="gis-loc-status" class="small">กำลังจัดตำแหน่งแผนที่ตามพิกัดจริง...</div>
       </div>
 
       <div id="gis-map" class="map-box"></div>
@@ -92,12 +97,56 @@ window.OnjaiViews.gis = async function (container, ctx) {
     container.querySelector('#gis-fl').onchange = e => { showFlood = e.target.checked; render(); };
   }
 
+  function setStatus(txt) {
+    const el = container.querySelector('#gis-loc-status');
+    if (el) el.textContent = txt;
+  }
+
+  function locateMe(panToMe) {
+    if (!navigator.geolocation || !map) {
+      if (panToMe) setStatus('อุปกรณ์นี้ไม่รองรับการดึงตำแหน่ง GPS');
+      return;
+    }
+    if (panToMe) setStatus('กำลังดึงตำแหน่งปัจจุบันของคุณ (GPS)...');
+    navigator.geolocation.getCurrentPosition(pos => {
+      const lat = pos.coords.latitude, lng = pos.coords.longitude, acc = Math.round(pos.coords.accuracy || 50);
+      if (myLocLayer) { map.removeLayer(myLocLayer); myLocLayer = null; }
+      myLocLayer = L.layerGroup().addTo(map);
+      L.circle([lat, lng], { radius: Math.min(acc, 500), color: '#2563EB', fillColor: '#3B82F6', fillOpacity: 0.14, weight: 1.5 }).addTo(myLocLayer);
+      const myIcon = L.divIcon({
+        html: '<div style="width:18px;height:18px;border-radius:50%;background:#2563EB;border:3px solid #fff;box-shadow:0 0 0 4px rgba(37,99,235,.28)"></div>',
+        className: '', iconSize: [18, 18], iconAnchor: [9, 9]
+      });
+      L.marker([lat, lng], { icon: myIcon }).bindPopup(`<b>ตำแหน่งของคุณตอนนี้</b><br>${lat.toFixed(5)}, ${lng.toFixed(5)} (±${acc} ม.)`).addTo(myLocLayer);
+      if (panToMe || !lastElderPts.length) {
+        map.setView([lat, lng], 15);
+        setStatus(`แสดงตำแหน่งปัจจุบันของคุณ (${lat.toFixed(5)}, ${lng.toFixed(5)})`);
+      }
+    }, () => {
+      if (panToMe) setStatus('ไม่สามารถเข้าถึง GPS ได้ กรุณาอนุญาตการเข้าถึงตำแหน่ง');
+    }, { enableHighAccuracy: true, timeout: 8000 });
+  }
+
+  function fitElders() {
+    if (!map) return;
+    if (lastElderPts.length === 1) {
+      map.setView(lastElderPts[0], 15);
+      setStatus(`แสดงพิกัดจริงของผู้สูงอายุ 1 ราย (${lastElderPts[0][0].toFixed(5)}, ${lastElderPts[0][1].toFixed(5)})`);
+    } else if (lastElderPts.length > 1) {
+      map.fitBounds(lastElderPts, { padding: [45, 45], maxZoom: 16 });
+      setStatus(`แสดงหมุดจริงของผู้สูงอายุทั้งหมด ${lastElderPts.length} ราย`);
+    } else {
+      locateMe(true);
+    }
+  }
+
   function initMap(elders) {
     if (typeof L === 'undefined') {
       container.querySelector('#gis-map').innerHTML = '<p class="sub" style="padding:20px">ไม่สามารถโหลดแผนที่ Leaflet ได้ กรุณาตรวจสอบอินเทอร์เน็ต</p>';
       return;
     }
-    map = L.map('gis-map').setView([data.center.lat, data.center.lng], 14);
+    if (map) { map.remove(); map = null; myLocLayer = null; }
+    map = L.map('gis-map').setView([data.center.lat, data.center.lng], 13);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(map);
     layerGroup = L.layerGroup().addTo(map);
 
@@ -114,12 +163,33 @@ window.OnjaiViews.gis = async function (container, ctx) {
           .addTo(layerGroup);
       });
     }
+
+    lastElderPts = [];
     elders.forEach(p => {
-      if (!p.lat || !p.lng) return;
-      L.marker([Number(p.lat), Number(p.lng)], { icon: makeAdlIcon(p.adl_group) })
-        .bindPopup(`<b>${esc(p.name)}</b> (${esc(p.person_id)})<br>กลุ่ม: <b>${esc(p.adl_group || 'ยังไม่ประเมิน')}</b>${p.adl_score !== '' ? ' (' + p.adl_score + '/20)' : ''}<br>ที่อยู่: ${esc(p.village || '')} ${esc(p.house || '')}<br>เช็กอินล่าสุด: ${esc(p.last_checkin)}<br><a href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}" target="_blank" rel="noopener"><b>เปิดนำทาง Google Maps</b></a>`)
+      const lat = Number(p.lat), lng = Number(p.lng);
+      if (!p.lat || !p.lng || !isFinite(lat) || !isFinite(lng) || (lat === 0 && lng === 0)) return;
+      lastElderPts.push([lat, lng]);
+      L.marker([lat, lng], { icon: makeAdlIcon(p.adl_group) })
+        .bindPopup(`<b>${esc(p.name)}</b> (${esc(p.person_id)})<br>กลุ่ม: <b>${esc(p.adl_group || 'ยังไม่ประเมิน')}</b>${p.adl_score !== '' ? ' (' + p.adl_score + '/20)' : ''}<br>ที่อยู่: ${esc(p.village || '')} ${esc(p.house || '')}<br>เช็กอินล่าสุด: ${esc(p.last_checkin)}<br><a href="https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}" target="_blank" rel="noopener"><b>เปิดนำทาง Google Maps</b></a>`)
         .addTo(layerGroup);
     });
+
+    if (lastElderPts.length) {
+      fitElders();
+      locateMe(false);
+    } else if (ctx.me && ctx.me.row && ctx.me.row.lat && ctx.me.row.lng) {
+      const hLat = Number(ctx.me.row.lat), hLng = Number(ctx.me.row.lng);
+      map.setView([hLat, hLng], 15);
+      setStatus(`แสดงพิกัดบ้านของคุณ (${hLat.toFixed(5)}, ${hLng.toFixed(5)})`);
+      locateMe(false);
+    } else {
+      locateMe(true);
+    }
+
+    const btnMy = container.querySelector('#gis-my-loc');
+    if (btnMy) btnMy.onclick = () => locateMe(true);
+    const btnFit = container.querySelector('#gis-fit-elders');
+    if (btnFit) btnFit.onclick = fitElders;
   }
 
   render();
