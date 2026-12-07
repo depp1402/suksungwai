@@ -498,9 +498,11 @@
   async function call(action, payload) {
     if (DEMO) return demoCall(action, payload || {});
     const body = Object.assign({ action }, payload || {});
-    if (typeof liff !== 'undefined' && liff.isLoggedIn && liff.isLoggedIn() && !body.idToken) {
-      body.idToken = liff.getIDToken();
-    }
+    try {
+      if (window.__LIFF_READY && typeof liff !== 'undefined' && liff.isLoggedIn && liff.isLoggedIn() && !body.idToken) {
+        body.idToken = liff.getIDToken();
+      }
+    } catch (e) {}
     const res = await fetch(CFG.GAS_URL, { method: 'POST', body: JSON.stringify(body) });
     return await res.json();
   }

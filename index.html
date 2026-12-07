@@ -75,18 +75,33 @@
     document.body.classList.add('font-large');
   }
 
-  const qs = new URLSearchParams(location.search);
-  let requestedPage = qs.get('page') || '';
+  function parseRouteFromUrl() {
+    let qs = new URLSearchParams(location.search);
+    const liffState = qs.get('liff.state');
+    if (liffState) {
+      const cleanState = liffState.startsWith('?') ? liffState.slice(1) : liffState;
+      const stateQs = new URLSearchParams(cleanState);
+      stateQs.forEach((v, k) => { if (!qs.has(k)) qs.set(k, v); });
+    }
+    return {
+      requestedPage: qs.get('page') || '',
+      params: {
+        pid: qs.get('pid') || '',
+        cid: qs.get('cid') || '',
+        vid: qs.get('vid') || '',
+        tab: qs.get('tab') || '',
+        sub: qs.get('sub') || ''
+      }
+    };
+  }
+
+  let routeInfo = parseRouteFromUrl();
+  let requestedPage = routeInfo.requestedPage;
   let currentPage = requestedPage || (DEMO ? 'hub' : 'register');
-  let currentParams = {
-    pid: qs.get('pid') || '',
-    cid: qs.get('cid') || '',
-    vid: qs.get('vid') || '',
-    tab: qs.get('tab') || '',
-    sub: qs.get('sub') || ''
-  };
+  let currentParams = routeInfo.params;
   let ctx = {
     me: null, elders: [], carers: [], config: null, dailySummary: null,
+    isCachePreview: false,
     params: currentParams, navigate, reloadMe: loadMe, updateCachedSummary
   };
 
@@ -236,7 +251,7 @@
   };
 
   try {
-    // 1) Instant Stale-While-Revalidate render from localStorage (< 50ms)
+    // 1) Instant Stale-While-Revalidate render from localStorage (< 50ms, no API calls before liff.init)
     const cached = readCache();
     let renderedFromCache = false;
     if (cached && cached.me) {
@@ -249,6 +264,7 @@
       applyHeader();
       if (currentPage === 'hub' || currentPage === 'contents' || currentPage === 'settings') {
         syncPill.style.display = 'inline-block';
+        ctx.isCachePreview = true;
         await navigate(currentPage, currentParams);
         renderedFromCache = true;
       }
@@ -256,15 +272,24 @@
 
     // 2) Live LIFF init + single combined backend call
     if (!DEMO) {
-      await liff.init({ liffId: window.ONJAI_CONFIG.LIFF_ID });
+      const liffId = (window.ONJAI_CONFIG && window.ONJAI_CONFIG.LIFF_ID) || '2013002234-Qt2NwRuC';
+      await liff.init({ liffId });
+      window.__LIFF_READY = true;
       if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
+      routeInfo = parseRouteFromUrl();
+      if (routeInfo.requestedPage) {
+        requestedPage = routeInfo.requestedPage;
+        currentPage = requestedPage;
+        currentParams = routeInfo.params;
+      }
     }
+    ctx.isCachePreview = false;
     await loadMe();
     syncPill.style.display = 'none';
     if (!requestedPage && ctx.me) {
       currentPage = ctx.me.role === 'elder' ? 'hub' : 'carelinks';
     }
-    if (!renderedFromCache || currentPage === 'hub' || !ctx.me) {
+    if (!renderedFromCache || currentPage === 'hub' || currentPage === 'contents' || !ctx.me) {
       await navigate(currentPage, currentParams);
     } else {
       renderBottomNav();
