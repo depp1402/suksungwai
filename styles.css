@@ -974,3 +974,23 @@ tr.dash-row-click:hover td { background: #EBF5F3; }
 .p360-tag.gold { background: var(--gold-l); color: var(--gold-t); }
 .p360-tag.navy { background: var(--indigo-l); color: var(--indigo); }
 .p360-tag.red { background: var(--red-l); color: var(--red); }
+
+/* ---------- Fast Boot Skeleton & Sync Badge ---------- */
+.sync-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  color: #FFFFFF;
+}
+.skel-card {
+  border-radius: 18px;
+  background: linear-gradient(90deg, #E8EFED 25%, #F3F7F6 50%, #E8EFED 75%);
+  background-size: 200% 100%;
+  animation: skelShimmer 1.2s ease-in-out infinite;
+}
+@keyframes skelShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}

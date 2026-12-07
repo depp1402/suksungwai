@@ -170,7 +170,8 @@
       return { ok: true, settings: db.settings, villages: db.villages, contents: db.contents };
     }
     if (action === 'me') {
-      return { ok: true, registered: true, me, elders: isElder ? [db.persons[0]] : carerElders(), carers: isElder ? personCarers(db.persons[0].person_id) : [], config: { settings: db.settings, villages: db.villages, contents: db.contents } };
+      const dailySummary = (isElder && payload.include_summary) ? await demoCall('getDailySummary', { person_id: db.persons[0].person_id }) : null;
+      return { ok: true, registered: true, me, elders: isElder ? [db.persons[0]] : carerElders(), carers: isElder ? personCarers(db.persons[0].person_id) : [], dailySummary, config: { settings: db.settings, villages: db.villages, contents: payload.lite_config ? [] : db.contents } };
     }
     if (action === 'register') {
       const f = payload.form || {};

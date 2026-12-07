@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>สุขสูงวัย · ระบบดูแลผู้สูงอายุ</title>
+<link rel="preconnect" href="https://script.google.com">
 <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@500;600&family=Sarabun:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 <link rel="stylesheet" href="./styles.css">
 <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 </head>
 <body>
 <div class="app-shell" id="app-shell">
@@ -27,6 +27,7 @@
       </div>
     </button>
     <div class="topbar-right">
+      <span class="sync-pill" id="sync-pill" style="display:none">อัปเดต...</span>
       <span class="id-pill" id="brand-code" style="display:none"></span>
       <button type="button" class="btn-top-close" id="btn-close-top" aria-label="ปิดหน้าต่าง">
         <svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
@@ -35,7 +36,16 @@
     </div>
   </header>
   <div id="demo-nav"></div>
-  <main id="app" aria-live="polite"><p class="sub">กำลังเปิดระบบ...</p></main>
+  <main id="app" aria-live="polite">
+    <div class="stack">
+      <div class="skel-card" style="height:126px"></div>
+      <div class="skel-card" style="height:175px"></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div class="skel-card" style="height:102px"></div>
+        <div class="skel-card" style="height:102px"></div>
+      </div>
+    </div>
+  </main>
   <nav id="bottom-nav" class="bottom-nav" style="display:none" aria-label="เมนูหลัก"></nav>
 </div>
 
@@ -58,6 +68,9 @@
   const app = document.getElementById('app');
   const shell = document.getElementById('app-shell');
   const bottomNav = document.getElementById('bottom-nav');
+  const syncPill = document.getElementById('sync-pill');
+  const CACHE_KEY = 'suksungwai_boot_cache_v1';
+
   if (localStorage.getItem('suksungwai_font_large') === '1') {
     document.body.classList.add('font-large');
   }
@@ -72,7 +85,40 @@
     tab: qs.get('tab') || '',
     sub: qs.get('sub') || ''
   };
-  let ctx = { me: null, elders: [], carers: [], config: null, params: currentParams, navigate, reloadMe: loadMe };
+  let ctx = {
+    me: null, elders: [], carers: [], config: null, dailySummary: null,
+    params: currentParams, navigate, reloadMe: loadMe, updateCachedSummary
+  };
+
+  function readCache() {
+    if (DEMO) return null;
+    try {
+      const raw = localStorage.getItem(CACHE_KEY);
+      if (!raw) return null;
+      const obj = JSON.parse(raw);
+      if (!obj || !obj.savedAt || (Date.now() - obj.savedAt) > 7 * 86400000) return null;
+      return obj;
+    } catch (e) { return null; }
+  }
+
+  function writeCache() {
+    if (DEMO || !ctx.me) return;
+    try {
+      localStorage.setItem(CACHE_KEY, JSON.stringify({
+        savedAt: Date.now(),
+        me: ctx.me,
+        elders: ctx.elders,
+        carers: ctx.carers,
+        config: ctx.config,
+        dailySummary: ctx.dailySummary
+      }));
+    } catch (e) {}
+  }
+
+  function updateCachedSummary(summary) {
+    ctx.dailySummary = summary;
+    writeCache();
+  }
 
   const PAGES = [
     { id: 'hub', label: 'หน้าหลักวันนี้', role: 'elder' },
@@ -94,6 +140,20 @@
     { id: 'contents', label: 'ความรู้', icon: 'video' },
     { id: 'settings', label: 'ตั้งค่า', icon: 'user' }
   ];
+
+  function applyHeader() {
+    const isCarer = ctx.me && ctx.me.role !== 'elder';
+    document.getElementById('topbar').className = 'topbar' + (isCarer ? ' carer' : '');
+    const org = (ctx.config && ctx.config.settings && ctx.config.settings.org_name) || 'ระบบดูแลผู้สูงอายุ';
+    document.getElementById('brand-sub').textContent = ctx.me ? `${ctx.me.name}` : org;
+    const codeEl = document.getElementById('brand-code');
+    if (ctx.me && ctx.me.code) {
+      codeEl.textContent = ctx.me.code;
+      codeEl.style.display = 'inline-block';
+    } else {
+      codeEl.style.display = 'none';
+    }
+  }
 
   function renderBottomNav() {
     const isElder = ctx.me && ctx.me.role === 'elder';
@@ -133,27 +193,22 @@
   }
 
   async function loadMe() {
-    const res = await call('me', {});
+    const res = await call('me', { lite_config: true, include_summary: true });
     if (res.ok) {
-      ctx.config = res.config || {};
+      const cfg = res.config || {};
+      if (!cfg.contents || !cfg.contents.length) cfg.contents = window.ONJAI_DEFAULT_CONTENTS || [];
+      ctx.config = cfg;
       ctx.me = res.registered ? res.me : null;
       ctx.elders = res.elders || [];
       ctx.carers = res.carers || [];
+      if (res.dailySummary && res.dailySummary.ok) ctx.dailySummary = res.dailySummary;
+      if (ctx.me) writeCache();
+      else try { localStorage.removeItem(CACHE_KEY); } catch (e) {}
     } else {
       const cfg = await call('getConfig', {});
-      ctx.config = cfg.ok ? cfg : {};
+      ctx.config = cfg.ok ? cfg : { contents: window.ONJAI_DEFAULT_CONTENTS || [] };
     }
-    const isCarer = ctx.me && ctx.me.role !== 'elder';
-    document.getElementById('topbar').className = 'topbar' + (isCarer ? ' carer' : '');
-    const org = (ctx.config && ctx.config.settings && ctx.config.settings.org_name) || 'ระบบดูแลผู้สูงอายุ';
-    document.getElementById('brand-sub').textContent = ctx.me ? `${ctx.me.name}` : org;
-    const codeEl = document.getElementById('brand-code');
-    if (ctx.me && ctx.me.code) {
-      codeEl.textContent = ctx.me.code;
-      codeEl.style.display = 'inline-block';
-    } else {
-      codeEl.style.display = 'none';
-    }
+    applyHeader();
   }
 
   async function navigate(page, params) {
@@ -181,16 +236,41 @@
   };
 
   try {
+    // 1) Instant Stale-While-Revalidate render from localStorage (< 50ms)
+    const cached = readCache();
+    let renderedFromCache = false;
+    if (cached && cached.me) {
+      ctx.me = cached.me;
+      ctx.elders = cached.elders || [];
+      ctx.carers = cached.carers || [];
+      ctx.config = cached.config || { contents: window.ONJAI_DEFAULT_CONTENTS || [] };
+      ctx.dailySummary = cached.dailySummary || null;
+      if (!requestedPage) currentPage = ctx.me.role === 'elder' ? 'hub' : 'carelinks';
+      applyHeader();
+      if (currentPage === 'hub' || currentPage === 'contents' || currentPage === 'settings') {
+        syncPill.style.display = 'inline-block';
+        await navigate(currentPage, currentParams);
+        renderedFromCache = true;
+      }
+    }
+
+    // 2) Live LIFF init + single combined backend call
     if (!DEMO) {
       await liff.init({ liffId: window.ONJAI_CONFIG.LIFF_ID });
       if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
     }
     await loadMe();
+    syncPill.style.display = 'none';
     if (!requestedPage && ctx.me) {
       currentPage = ctx.me.role === 'elder' ? 'hub' : 'carelinks';
     }
-    await navigate(currentPage, currentParams);
+    if (!renderedFromCache || currentPage === 'hub' || !ctx.me) {
+      await navigate(currentPage, currentParams);
+    } else {
+      renderBottomNav();
+    }
   } catch (e) {
+    syncPill.style.display = 'none';
     app.innerHTML = `<div class="card-alert"><h2>เปิดหน้าเว็บไม่สำเร็จ</h2><p class="small" style="margin-top:6px">${esc(e.message || e)}</p></div>`;
   }
 })();
