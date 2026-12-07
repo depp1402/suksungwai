@@ -145,10 +145,14 @@
 
       <div class="dash-grid">
         <div class="card stack-sm">
-          <div class="row-between">
+          <div class="row-between" style="flex-wrap:wrap;gap:8px">
             <h2 style="display:flex;align-items:center;gap:8px">${icon('map', 20)} แผนที่ GIS ชุมชน (${list.length} คน)</h2>
-            <span class="small">เขตสีฟ้าโปร่งแสง = พื้นที่เสี่ยงน้ำท่วม</span>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button type="button" class="btn btn-pri btn-sm" id="btn-my-loc">${icon('map', 15)} ตำแหน่งฉันตอนนี้ (GPS)</button>
+              <button type="button" class="btn btn-sec btn-sm" id="btn-fit-elders">${icon('users', 15)} รวมหมุดผู้สูงอายุ</button>
+            </div>
           </div>
+          <div id="map-loc-status" class="small">กำลังจัดตำแหน่งแผนที่ตามพิกัดจริง...</div>
           <div id="dash-map" class="map-box" style="height:440px"></div>
         </div>
 
@@ -214,9 +218,56 @@
     root.querySelector('#d-refresh').onclick = loadDashboard;
   }
 
+  let myLocLayer = null, lastElderPts = [];
+
+  function setLocStatus(text) {
+    const el = root.querySelector('#map-loc-status');
+    if (el) el.textContent = text;
+  }
+
+  function showMyLocation(panToMe) {
+    if (!navigator.geolocation || !map) {
+      if (panToMe) setLocStatus('เบราว์เซอร์นี้ไม่รองรับการดึงตำแหน่ง GPS');
+      return;
+    }
+    if (panToMe) setLocStatus('กำลังดึงตำแหน่งปัจจุบันของคุณ (GPS)...');
+    navigator.geolocation.getCurrentPosition(pos => {
+      const lat = pos.coords.latitude, lng = pos.coords.longitude, acc = Math.round(pos.coords.accuracy || 50);
+      if (myLocLayer) { map.removeLayer(myLocLayer); myLocLayer = null; }
+      myLocLayer = L.layerGroup().addTo(map);
+      L.circle([lat, lng], { radius: Math.min(acc, 500), color: '#2563EB', fillColor: '#3B82F6', fillOpacity: 0.14, weight: 1.5 }).addTo(myLocLayer);
+      const myIcon = L.divIcon({
+        html: '<div style="width:18px;height:18px;border-radius:50%;background:#2563EB;border:3px solid #fff;box-shadow:0 0 0 4px rgba(37,99,235,.28)"></div>',
+        className: '', iconSize: [18, 18], iconAnchor: [9, 9]
+      });
+      L.marker([lat, lng], { icon: myIcon }).bindPopup(`<b>ตำแหน่งของคุณตอนนี้</b><br>${lat.toFixed(5)}, ${lng.toFixed(5)} (±${acc} ม.)`).addTo(myLocLayer);
+      if (panToMe || !lastElderPts.length) {
+        map.setView([lat, lng], 15);
+        setLocStatus(`แสดงตำแหน่งปัจจุบันของคุณ (${lat.toFixed(5)}, ${lng.toFixed(5)})`);
+      }
+    }, () => {
+      if (panToMe) setLocStatus('ไม่สามารถเข้าถึงตำแหน่ง GPS ได้ กรุณาอนุญาตการเข้าถึงตำแหน่งในเบราว์เซอร์');
+    }, { enableHighAccuracy: true, timeout: 8000 });
+  }
+
+  function fitToElders() {
+    if (!map) return;
+    if (lastElderPts.length === 1) {
+      map.setView(lastElderPts[0], 15);
+      setLocStatus(`แสดงพิกัดจริงของผู้สูงอายุ 1 ราย (${lastElderPts[0][0].toFixed(5)}, ${lastElderPts[0][1].toFixed(5)})`);
+    } else if (lastElderPts.length > 1) {
+      map.fitBounds(lastElderPts, { padding: [45, 45], maxZoom: 16 });
+      setLocStatus(`จัดตำแหน่งแผนที่ครอบคลุมหมุดจริงของผู้สูงอายุ ${lastElderPts.length} ราย`);
+    } else {
+      setLocStatus('ยังไม่มีหมุดพิกัดผู้สูงอายุในเงื่อนไขนี้ กำลังใช้ตำแหน่ง GPS ปัจจุบัน...');
+      showMyLocation(true);
+    }
+  }
+
   function drawMap(d, list) {
     if (typeof L === 'undefined') return;
-    map = L.map('dash-map').setView([d.center.lat, d.center.lng], 14);
+    if (map) { map.remove(); map = null; myLocLayer = null; }
+    map = L.map('dash-map').setView([d.center.lat, d.center.lng], 13);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(map);
     layerGroup = L.layerGroup().addTo(map);
 
@@ -231,17 +282,33 @@
       const mIcon = L.divIcon({ html: `<div style="width:28px;height:28px;border-radius:50%;background:${bg};color:#fff;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 2px 5px rgba(0,0,0,.3)">${icon(icName, 15)}</div>`, className: '', iconSize: [28, 28], iconAnchor: [14, 14] });
       L.marker([Number(pl.lat), Number(pl.lng)], { icon: mIcon }).bindPopup(`<b>${esc(pl.name)}</b><br>${esc(pl.type)}`).addTo(layerGroup);
     });
+
+    lastElderPts = [];
     list.forEach(p => {
-      if (!p.lat || !p.lng) return;
+      const lat = Number(p.lat), lng = Number(p.lng);
+      if (!p.lat || !p.lng || !isFinite(lat) || !isFinite(lng) || (lat === 0 && lng === 0)) return;
+      lastElderPts.push([lat, lng]);
       let html = '<div style="width:18px;height:18px;border-radius:50%;background:#fff;border:3px solid #52606D"></div>';
       if (p.adl_group === 'ติดสังคม') html = '<div style="width:20px;height:20px;border-radius:50%;background:#2563EB;border:2px solid #fff"></div>';
       else if (p.adl_group === 'ติดบ้าน') html = '<div style="width:19px;height:19px;border-radius:5px;background:#EA580C;border:2px solid #fff"></div>';
       else if (p.adl_group === 'ติดเตียง') html = '<div style="width:18px;height:18px;border-radius:3px;background:#9F1239;border:2px solid #fff;transform:rotate(45deg)"></div>';
       const mIcon = L.divIcon({ html, className: '', iconSize: [22, 22], iconAnchor: [11, 11] });
-      L.marker([Number(p.lat), Number(p.lng)], { icon: mIcon })
-        .bindPopup(`<b>${esc(p.name)}</b> (${esc(p.person_id)})<br>กลุ่ม: <b>${esc(p.adl_group)}</b><br>${esc(p.village)} ${esc(p.house || '')}`)
+      L.marker([lat, lng], { icon: mIcon })
+        .bindPopup(`<b>${esc(p.name)}</b> (${esc(p.person_id)})<br>กลุ่ม: <b>${esc(p.adl_group)}</b><br>${esc(p.village)} ${esc(p.house || '')}<br><a href="https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}" target="_blank" rel="noopener"><b>เปิดนำทาง Google Maps</b></a>`)
         .addTo(layerGroup);
     });
+
+    if (lastElderPts.length) {
+      fitToElders();
+      showMyLocation(false);
+    } else {
+      showMyLocation(true);
+    }
+
+    const btnMy = root.querySelector('#btn-my-loc');
+    if (btnMy) btnMy.onclick = () => showMyLocation(true);
+    const btnFit = root.querySelector('#btn-fit-elders');
+    if (btnFit) btnFit.onclick = fitToElders;
   }
 
   if (pin) loadDashboard();
