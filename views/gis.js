@@ -5,7 +5,25 @@ window.OnjaiViews = window.OnjaiViews || {};
 window.OnjaiViews.gis = async function (container, ctx) {
   const { esc, adlBadge, call, icon } = window.OnjaiAPI;
   container.innerHTML = '<p class="sub">กำลังโหลดแผนที่ GIS...</p>';
-  const data = await call('getGisData', {});
+
+  function ensureLeaflet() {
+    if (typeof L !== 'undefined') return Promise.resolve();
+    if (!document.querySelector('link[href*="leaflet"]')) {
+      const lk = document.createElement('link');
+      lk.rel = 'stylesheet';
+      lk.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+      document.head.appendChild(lk);
+    }
+    return new Promise(resolve => {
+      const sc = document.createElement('script');
+      sc.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+      sc.onload = resolve;
+      sc.onerror = resolve;
+      document.head.appendChild(sc);
+    });
+  }
+
+  const [data] = await Promise.all([call('getGisData', {}), ensureLeaflet()]);
   if (!data.ok) { container.innerHTML = `<div class="card-alert">${icon('alert', 18)} ${esc(data.error)}</div>`; return; }
 
   let filterVillage = 'ทั้งหมด';

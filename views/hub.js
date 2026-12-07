@@ -14,13 +14,20 @@ window.OnjaiViews.hub = async function (container, ctx) {
   let showSosModal = false;
 
   async function load() {
-    container.innerHTML = '<p class="sub">กำลังโหลดข้อมูลสุขภาพวันนี้...</p>';
+    if (ctx.dailySummary && ctx.dailySummary.ok && (!targetId || ctx.dailySummary.person_id === targetId)) {
+      summary = ctx.dailySummary;
+      if (summary.carers) ctx.carers = summary.carers;
+      render();
+      return;
+    }
+    container.innerHTML = '<div class="stack"><div class="skel-card" style="height:126px"></div><div class="skel-card" style="height:175px"></div></div>';
     const res = await call('getDailySummary', { person_id: targetId });
     if (!res || !res.ok) {
       container.innerHTML = `<div class="card-alert">${icon('alert', 18)} <span>${esc((res && res.error) || 'โหลดข้อมูลไม่สำเร็จ')}</span></div>`;
       return;
     }
     summary = res;
+    if (ctx.updateCachedSummary) ctx.updateCachedSummary(res);
     if (res.carers) ctx.carers = res.carers;
     render();
   }
@@ -209,6 +216,7 @@ window.OnjaiViews.hub = async function (container, ctx) {
         const r = await call('saveCheckin', { person_id: targetId, mood });
         if (r && r.ok) {
           summary.checkin = { value: r.mood, datetime: r.datetime, status: r.status };
+          if (ctx.updateCachedSummary) ctx.updateCachedSummary(summary);
           isAlert = mood !== 'สบายดี';
           msg = mood === 'สบายดี'
             ? 'บันทึกเช็กอินแล้วว่า "สบายดี" อย่าลืมดื่มน้ำและรับประทานยาตามเวลานะคะ'
@@ -260,7 +268,10 @@ window.OnjaiViews.hub = async function (container, ctx) {
           msg = r.ok ? 'บันทึกน้ำหนัก ' + val + ' กก. เรียบร้อยแล้ว' : r.error;
         }
         const fresh = await call('getDailySummary', { person_id: targetId });
-        if (fresh && fresh.ok) summary = fresh;
+        if (fresh && fresh.ok) {
+          summary = fresh;
+          if (ctx.updateCachedSummary) ctx.updateCachedSummary(fresh);
+        }
         render();
       };
     }
