@@ -12,6 +12,7 @@
 </head>
 <body>
 <div class="dash-shell" id="dash-app"></div>
+<div id="p360-root"></div>
 
 <script src="./config.js"></script>
 <script src="./contents_data.js"></script>
@@ -20,9 +21,11 @@
 (function () {
   const { DEMO, call, esc, thaiDate, calcAge, adlBadge, icon } = window.OnjaiAPI;
   const root = document.getElementById('dash-app');
+  const modalRoot = document.getElementById('p360-root');
   let pin = sessionStorage.getItem('onjai_dash_pin') || (DEMO ? '123456' : '');
   let state = { data: null, vFilter: 'ทั้งหมด', gFilter: 'ทั้งหมด', onlyOverdue: false, q: '', err: '' };
-  let map = null, layerGroup = null;
+  let detailState = { open: false, loading: false, pid: '', data: null, err: '', tab: 'trends', metric: 'bp' };
+  let map = null, layerGroup = null, myLocLayer = null, lastElderPts = [];
 
   function renderLogin() {
     root.innerHTML = `<div style="max-width:440px;margin:60px auto" class="card stack">
@@ -72,8 +75,8 @@
   function exportCsv(deidentified) {
     const list = filteredPersons();
     const headers = deidentified
-      ? ['person_id', 'age', 'gender', 'village', 'diseases', 'right', 'adl_score', 'adl_group', 'next_cga_date', 'overdue_cga', 'open_plans', 'today_steps', 'avg7_steps', 'learning_opened', 'learning_completed', 'learning_help', 'last_checkin_val']
-      : ['person_id', 'name', 'age', 'gender', 'phone', 'village', 'house', 'lat', 'lng', 'diseases', 'right', 'adl_score', 'adl_group', 'next_cga_date', 'overdue_cga', 'open_plans', 'today_steps', 'avg7_steps', 'learning_opened', 'learning_completed', 'learning_help', 'last_checkin_at', 'last_checkin_val'];
+      ? ['person_id', 'age', 'gender', 'village', 'diseases', 'right', 'adl_score', 'adl_group', 'next_cga_date', 'overdue_cga', 'open_plans', 'med_pct_7d', 'latest_bp', 'today_steps', 'avg7_steps', 'learning_opened', 'learning_completed', 'learning_help', 'last_checkin_val']
+      : ['person_id', 'name', 'age', 'gender', 'phone', 'village', 'house', 'lat', 'lng', 'diseases', 'right', 'adl_score', 'adl_group', 'next_cga_date', 'overdue_cga', 'open_plans', 'med_pct_7d', 'latest_bp', 'today_steps', 'avg7_steps', 'learning_opened', 'learning_completed', 'learning_help', 'last_checkin_at', 'last_checkin_val'];
     const csvRows = [headers.join(',')];
     list.forEach(p => {
       const rowObj = Object.assign({}, p, { age: calcAge(p.dob) });
@@ -86,6 +89,280 @@
     a.click();
   }
 
+  /* ==================== 360-DEGREE PATIENT DRILL-DOWN ==================== */
+  async function openPerson360(pid) {
+    detailState = { open: true, loading: true, pid, data: null, err: '', tab: 'trends', metric: 'bp' };
+    renderPersonModal();
+    const res = await call('personDetail360', { pin, person_id: pid });
+    detailState.loading = false;
+    if (!res || !res.ok) {
+      detailState.err = (res && res.error) || 'โหลดแฟ้มรายบุคคลไม่สำเร็จ';
+    } else {
+      detailState.data = res;
+    }
+    renderPersonModal();
+  }
+
+  function closePerson360() {
+    detailState.open = false;
+    modalRoot.innerHTML = '';
+  }
+
+  function buildLineSvg(items, unit, warnVal, label) {
+    if (!items.length) return `<p class="small">ยังไม่มีข้อมูล${esc(label)}ที่บันทึกไว้</p>`;
+    if (items.length === 1) {
+      const x = items[0];
+      return `<div class="card-soft"><b>ค่าล่าสุด: ${esc(x.value)}${x.value2 ? '/' + esc(x.value2) : ''} ${esc(unit)}</b><div class="small">บันทึกเมื่อ ${esc(String(x.datetime || '').slice(0, 16))} (บันทึกอย่างน้อย 2 ครั้งเพื่อแสดงเส้นแนวโน้ม)</div></div>`;
+    }
+    const recent = items.slice(-12);
+    const vals = recent.map(x => Number(x.value)).filter(n => !isNaN(n));
+    const min = Math.min(...vals, warnVal ? warnVal * 0.72 : vals[0]) - 8;
+    const max = Math.max(...vals, warnVal ? warnVal * 1.08 : vals[0]) + 8;
+    const W = 540, H = 180, pad = 30;
+    const pts = recent.map((x, i) => {
+      const px = pad + (i / (recent.length - 1)) * (W - pad * 2);
+      const py = H - pad - ((Number(x.value) - min) / (max - min || 1)) * (H - pad * 2);
+      return { px, py, val: x.value, v2: x.value2, dt: String(x.datetime || '').slice(5, 10) };
+    });
+    const path = pts.map((p, i) => (i === 0 ? 'M' : 'L') + p.px.toFixed(1) + ',' + p.py.toFixed(1)).join(' ');
+    let warnLine = '';
+    if (warnVal) {
+      const wy = H - pad - ((warnVal - min) / (max - min || 1)) * (H - pad * 2);
+      warnLine = `<line x1="${pad}" y1="${wy}" x2="${W - pad}" y2="${wy}" stroke="#D97706" stroke-dasharray="5,4" stroke-width="1.5"/>
+        <text x="${W - pad}" y="${wy - 5}" text-anchor="end" font-size="12" fill="#92400E">เกณฑ์เตือน ${warnVal} ${esc(unit)}</text>`;
+    }
+    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
+      ${warnLine}
+      <path d="${path}" fill="none" stroke="#0F766E" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      ${pts.map(p => `<circle cx="${p.px}" cy="${p.py}" r="5" fill="#0F766E"/>
+        <text x="${p.px}" y="${p.py - 9}" text-anchor="middle" font-size="12" font-weight="600" fill="#132A27">${esc(p.val)}${p.v2 ? '/' + esc(p.v2) : ''}</text>
+        <text x="${p.px}" y="${H - 6}" text-anchor="middle" font-size="11.5" fill="#4B6360">${esc(p.dt)}</text>`).join('')}
+    </svg>`;
+  }
+
+  function buildStepBarsSvg(list, goal) {
+    const recent = (list || []).slice(-10);
+    if (!recent.length) return '<p class="small">ยังไม่มีข้อมูลก้าวเดินที่บันทึกไว้</p>';
+    const maxVal = Math.max(goal || 5000, ...recent.map(r => Number(r.steps) || 0), 1000);
+    const W = 540, H = 185, pad = 28;
+    const bw = Math.min(36, Math.max(18, Math.floor((W - pad * 2) / recent.length) - 10));
+    const goalY = H - pad - ((goal || 5000) / maxVal) * (H - pad * 2);
+    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
+      ${goal ? `<line x1="${pad}" y1="${goalY}" x2="${W - pad}" y2="${goalY}" stroke="#D97706" stroke-dasharray="5,4" stroke-width="1.5"/>
+        <text x="${W - pad}" y="${goalY - 5}" text-anchor="end" font-size="12" fill="#92400E">เป้า ${Number(goal).toLocaleString()} ก้าว</text>` : ''}
+      ${recent.map((r, i) => {
+        const st = Number(r.steps) || 0;
+        const bh = Math.max(4, (st / maxVal) * (H - pad * 2));
+        const x = pad + i * ((W - pad * 2) / recent.length) + 6;
+        const y = H - pad - bh;
+        const col = st >= (goal || 5000) ? '#0B5D51' : '#1E3A8A';
+        return `<rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="6" fill="${col}"/>
+          <text x="${x + bw / 2}" y="${y - 5}" text-anchor="middle" font-size="11.5" font-weight="600" fill="#132A27">${st >= 1000 ? (st / 1000).toFixed(1) + 'k' : st}</text>
+          <text x="${x + bw / 2}" y="${H - 6}" text-anchor="middle" font-size="11.5" fill="#4B6360">${esc(String(r.date).slice(5, 10))}</text>`;
+      }).join('')}
+    </svg>`;
+  }
+
+  function renderPersonModal() {
+    if (!detailState.open) { modalRoot.innerHTML = ''; return; }
+    if (detailState.loading) {
+      modalRoot.innerHTML = `<div class="p360-backdrop"><div class="p360-modal" style="max-width:420px;padding:30px;text-align:center"><p class="sub">กำลังโหลดแฟ้มสุขภาพรายบุคคล 360°...</p></div></div>`;
+      return;
+    }
+    if (detailState.err || !detailState.data) {
+      modalRoot.innerHTML = `<div class="p360-backdrop"><div class="p360-modal" style="max-width:460px;padding:24px" class="stack">
+        <div class="card-alert">${icon('alert', 18)} <span>${esc(detailState.err || 'ไม่พบข้อมูล')}</span></div>
+        <button type="button" class="btn btn-sec btn-full" id="p360-close">ปิดหน้าต่าง</button>
+      </div></div>`;
+      modalRoot.querySelector('#p360-close').onclick = closePerson360;
+      return;
+    }
+
+    const d = detailState.data;
+    const p = d.person || {};
+    const hLogs = d.health_logs || [];
+    const bpLogs = hLogs.filter(x => x.type === 'bp');
+    const sgLogs = hLogs.filter(x => x.type === 'sugar');
+    const wtLogs = hLogs.filter(x => x.type === 'weight');
+    const lastBp = bpLogs[bpLogs.length - 1];
+    const stepList = d.step_logs || [];
+    const avg7 = stepList.length ? Math.round(stepList.slice(-7).reduce((s, r) => s + (Number(r.steps) || 0), 0) / Math.min(7, stepList.length)) : 0;
+    const lLogs = d.learning_logs || [];
+    const doneClips = new Set(lLogs.filter(x => x.status === 'completed').map(x => x.content_id)).size;
+    const helpClips = lLogs.filter(x => x.status === 'need_help').length;
+
+    let tabBody = '';
+    if (detailState.tab === 'trends') {
+      tabBody = `<div class="card stack-sm">
+        <div class="row-between" style="flex-wrap:wrap;gap:8px">
+          <h3>แนวโน้มข้อมูลสุขภาพรายวัน</h3>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            ${[['bp', 'ความดัน'], ['sugar', 'น้ำตาล'], ['steps', 'ก้าวเดิน'], ['weight', 'น้ำหนัก']].map(([k, lbl]) => `
+              <button type="button" class="btn ${detailState.metric === k ? 'btn-pri' : 'btn-sec'} btn-sm" data-m="${k}">${lbl}</button>
+            `).join('')}
+          </div>
+        </div>
+        ${detailState.metric === 'bp' ? buildLineSvg(bpLogs, 'mmHg', 140, 'ความดันโลหิต') :
+          detailState.metric === 'sugar' ? buildLineSvg(sgLogs, 'mg/dL', 140, 'ค่าน้ำตาล') :
+          detailState.metric === 'weight' ? buildLineSvg(wtLogs, 'กก.', null, 'น้ำหนักตัว') :
+          buildStepBarsSvg(stepList, d.step_goal)}
+      </div>`;
+    } else if (detailState.tab === 'meds') {
+      const meds = d.medications || [];
+      const dates = d.dates_7d || [];
+      const logs7 = d.med_logs_7d || [];
+      const appts = d.appointments || [];
+      tabBody = `<div class="stack">
+        <div class="card stack-sm">
+          <div class="row-between">
+            <h3>ตารางการทานยา 7 วันล่าสุด</h3>
+            <span class="badge ${d.med_pct_7d === null ? 'badge-none' : d.med_pct_7d >= 80 ? 'badge-ok' : 'badge-warn'}">${d.med_pct_7d === null ? 'ยังไม่มียาในระบบ' : 'ครบ ' + d.med_pct_7d + '%'}</span>
+          </div>
+          ${meds.length ? `<div class="tbl-wrap" style="box-shadow:none">
+            <table>
+              <thead><tr>
+                <th>รายการยา / เวลา</th>
+                ${dates.map(dt => `<th style="text-align:center">${esc(dt.slice(5, 10))}</th>`).join('')}
+              </tr></thead>
+              <tbody>
+                ${meds.map(m => `<tr>
+                  <td><b>${esc(m.name)}</b><br><span class="small">${esc(m.slot || '')} ${m.time ? '· ' + esc(m.time) : ''}</span></td>
+                  ${dates.map(dt => {
+                    const hit = logs7.some(l => l.med_id === m.med_id && String(l.date).slice(0, 10) === dt && l.status === 'taken');
+                    return `<td style="text-align:center"><span class="mc-badge ${hit ? 'mc-ok' : 'mc-miss'}">${hit ? icon('check', 14) : '-'}</span></td>`;
+                  }).join('')}
+                </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>` : '<p class="sub">ยังไม่มีรายการยาที่บันทึกไว้สำหรับผู้สูงอายุรายนี้</p>'}
+        </div>
+
+        <div class="card stack-sm">
+          <h3>กำหนดนัดหมอที่กำลังจะมาถึง (${appts.length})</h3>
+          ${appts.length ? appts.map(a => `<div class="appt-card">
+            <div class="row-between"><b>${esc(a.place || 'นัดตรวจ')}</b><span class="badge badge-gold">${a.days_left === 0 ? 'วันนี้!' : a.days_left === 1 ? 'พรุ่งนี้' : 'อีก ' + a.days_left + ' วัน'}</span></div>
+            <div class="small" style="color:var(--teal-d);font-weight:600">${esc(thaiDate(a.date))} ${a.time ? 'เวลา ' + esc(a.time) + ' น.' : ''}</div>
+            ${a.note ? `<div class="small">${esc(a.note)}</div>` : ''}
+          </div>`).join('') : '<p class="small">ยังไม่มีนัดหมายในระบบ</p>'}
+        </div>
+      </div>`;
+    } else if (detailState.tab === 'learning') {
+      tabBody = `<div class="card stack-sm">
+        <div class="row-between">
+          <h3>ประวัติการรับชมคลังความรู้ (${lLogs.length} ครั้ง)</h3>
+          <span class="small">ดูจบ ${doneClips} คลิป · ขอคำอธิบายเพิ่ม ${helpClips} ครั้ง</span>
+        </div>
+        ${lLogs.length ? lLogs.map(l => `<div class="p360-tl-item" style="justify-content:space-between">
+          <div style="min-width:0">
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+              <span class="p360-tag teal">${esc(l.category || 'ความรู้')}</span>
+              <span class="small">${esc(String(l.datetime || '').slice(0, 16))}</span>
+            </div>
+            <div style="font-weight:600;margin-top:4px">${esc(l.title || l.topic || l.content_id)}</div>
+          </div>
+          <span class="badge ${l.status === 'need_help' ? 'badge-warn' : l.status === 'completed' ? 'badge-ok' : 'badge-social'}" style="flex-shrink:0">
+            ${l.status === 'need_help' ? 'สงสัย · รอ อสม. อธิบาย' : l.status === 'completed' ? 'ดูจบแล้ว' : 'เปิดดูแล้ว'}
+          </span>
+        </div>`).join('') : '<p class="sub">ผู้สูงอายุรายนี้ยังไม่เคยเปิดดูสื่อความรู้ในระบบ</p>'}
+      </div>`;
+    } else {
+      const tl = d.timeline || [];
+      const plans = d.care_plans || [];
+      const assess = d.assessments || [];
+      tabBody = `<div class="stack">
+        <div class="card stack-sm">
+          <h3>ไทม์ไลน์บันทึกประจำวันทั้งหมด (${tl.length} รายการล่าสุด)</h3>
+          ${tl.length ? tl.map(ev => `<div class="p360-tl-item">
+            <span class="p360-tag ${esc(ev.tone || 'teal')}">${esc(ev.tag)}</span>
+            <div style="min-width:0">
+              <div style="font-weight:500">${esc(ev.text)}</div>
+              <div class="small">${esc(String(ev.dt || '').slice(0, 16))}</div>
+            </div>
+          </div>`).join('') : '<p class="sub">ยังไม่มีบันทึกกิจกรรม</p>'}
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px">
+          <div class="card stack-sm">
+            <h3>แผนการดูแล (${plans.length})</h3>
+            ${plans.length ? plans.slice(0, 6).map(cp => `<div class="kv-row">
+              <div><b>${esc(cp.problem)}</b><br><span class="small">${esc(cp.activity)}</span></div>
+              <span class="badge ${cp.status === 'เสร็จแล้ว' ? 'badge-ok' : 'badge-gold'}">${esc(cp.status)}</span>
+            </div>`).join('') : '<p class="small">ยังไม่มีแผนการดูแล</p>'}
+          </div>
+          <div class="card stack-sm">
+            <h3>ผลประเมิน CGA ล่าสุด (${assess.length})</h3>
+            ${assess.length ? assess.slice(0, 6).map(a => `<div class="kv-row">
+              <div><b>${esc(a.tool)}</b> · คะแนน ${esc(a.score)}<br><span class="small">${esc(a.result_label)} (${esc(thaiDate(a.date))})</span></div>
+              <span class="badge ${a.risk_level === 'high' ? 'badge-bed' : a.risk_level === 'warning' ? 'badge-warn' : 'badge-ok'}">${esc(a.risk_level || 'ปกติ')}</span>
+            </div>`).join('') : '<p class="small">ยังไม่มีผลประเมิน CGA</p>'}
+          </div>
+        </div>
+      </div>`;
+    }
+
+    modalRoot.innerHTML = `<div class="p360-backdrop" id="p360-backdrop">
+      <div class="p360-modal" role="dialog" aria-modal="true" aria-label="แฟ้มสุขภาพรายบุคคล">
+        <div class="p360-header">
+          <div style="min-width:0">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <h2>คุณ${esc(p.name)}</h2>
+              <span class="id-pill">${esc(p.person_id)}</span>
+              ${adlBadge(p.adl_group, p.adl_score)}
+            </div>
+            <div class="small" style="margin-top:4px">
+              อายุ ${calcAge(p.dob) || '-'} ปี · ${esc(p.village || '-')} ${esc(p.house || '')} · โรคประจำตัว: ${esc(p.diseases || '-')}
+              ${p.phone ? ` · โทร <a href="tel:${esc(p.phone)}" style="color:#FDE68A;font-weight:600">${esc(p.phone)}</a>` : ''}
+            </div>
+            ${(d.carers && d.carers.length) ? `<div class="small" style="margin-top:3px">ผู้ดูแลที่ผูกไว้: ${d.carers.map(c => esc(c.name) + ' (' + esc(c.relation) + ')').join(', ')}</div>` : ''}
+          </div>
+          <button type="button" class="btn-top-close" id="p360-close">${icon('x', 16)} <span>ปิด</span></button>
+        </div>
+
+        <div class="p360-body">
+          <div class="p360-kpi-grid">
+            <div class="p360-kpi">
+              <div class="small">การกินยา 7 วัน</div>
+              <div class="p360-kpi-val" style="color:${d.med_pct_7d === null ? 'var(--mute)' : d.med_pct_7d >= 80 ? 'var(--teal-d)' : 'var(--red)'}">${d.med_pct_7d === null ? '-' : d.med_pct_7d + '%'}</div>
+            </div>
+            <div class="p360-kpi">
+              <div class="small">ความดันล่าสุด</div>
+              <div class="p360-kpi-val">${lastBp ? esc(lastBp.value) + (lastBp.value2 ? '/' + esc(lastBp.value2) : '') : '-'}</div>
+            </div>
+            <div class="p360-kpi">
+              <div class="small">ก้าวเดินเฉลี่ย 7 วัน</div>
+              <div class="p360-kpi-val" style="color:var(--indigo)">${avg7.toLocaleString()}</div>
+            </div>
+            <div class="p360-kpi">
+              <div class="small">ความรู้ (จบ / สงสัย)</div>
+              <div class="p360-kpi-val">${doneClips} / <span style="color:var(--gold)">${helpClips}</span></div>
+            </div>
+          </div>
+
+          <div class="p360-tabs">
+            <button type="button" class="p360-tab ${detailState.tab === 'trends' ? 'active' : ''}" data-ptab="trends">กราฟแนวโน้ม</button>
+            <button type="button" class="p360-tab ${detailState.tab === 'meds' ? 'active' : ''}" data-ptab="meds">การกินยา &amp; นัดหมอ</button>
+            <button type="button" class="p360-tab ${detailState.tab === 'learning' ? 'active' : ''}" data-ptab="learning">คลังความรู้ที่ดูแล้ว (${lLogs.length})</button>
+            <button type="button" class="p360-tab ${detailState.tab === 'timeline' ? 'active' : ''}" data-ptab="timeline">บันทึกประจำวัน</button>
+          </div>
+
+          ${tabBody}
+        </div>
+      </div>
+    </div>`;
+
+    modalRoot.querySelector('#p360-close').onclick = closePerson360;
+    modalRoot.querySelector('#p360-backdrop').onclick = e => { if (e.target.id === 'p360-backdrop') closePerson360(); };
+    modalRoot.querySelectorAll('[data-ptab]').forEach(b => {
+      b.onclick = () => { detailState.tab = b.dataset.ptab; renderPersonModal(); };
+    });
+    modalRoot.querySelectorAll('[data-m]').forEach(b => {
+      b.onclick = () => { detailState.metric = b.dataset.m; renderPersonModal(); };
+    });
+  }
+
+  window.__openPerson360 = openPerson360;
+
+  /* ==================== MAIN DASHBOARD RENDER ==================== */
   function render() {
     const d = state.data, c = d.counts, list = filteredPersons();
     root.innerHTML = `<div class="stack">
@@ -94,7 +371,7 @@
           <div style="width:50px;height:50px;border-radius:14px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.3);display:flex;align-items:center;justify-content:center">${icon('hospital', 26)}</div>
           <div>
             <h1>Dashboard เจ้าหน้าที่ · ${esc(d.org_name)}</h1>
-            <p>ภาพรวมผู้สูงอายุ แผนที่ GIS ก้าวเดิน การเรียนรู้เชิงรุก และส่งออกข้อมูล Excel (CSV)</p>
+            <p>ภาพรวมผู้สูงอายุ แผนที่ GIS พิกัดจริง แฟ้มรายบุคคล 360° และส่งออกข้อมูล Excel (CSV)</p>
           </div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -185,24 +462,27 @@
       </div>
 
       <div class="tbl-wrap">
+        <div style="padding:12px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
+          <b>รายชื่อผู้สูงอายุ (${list.length} คน)</b>
+          <span class="small">คลิกที่ชื่อแต่ละคน หรือกดปุ่ม "ดูแฟ้ม 360°" เพื่อดูกราฟแนวโน้ม การกินยา และสื่อความรู้รายบุคคล</span>
+        </div>
         <table>
           <thead><tr>
-            <th>รหัส</th><th>ชื่อ-นามสกุล</th><th>อายุ</th><th>หมู่บ้าน / บ้านเลขที่</th><th>กลุ่ม ADL</th><th>รอบ CGA ถัดไป</th><th>เช็กอินล่าสุด</th><th>ก้าวเดิน (เฉลี่ย 7 วัน)</th><th>สื่อที่เรียน</th><th>แผนค้าง</th><th>แผนที่</th>
+            <th>รหัส</th><th>ชื่อ-นามสกุล</th><th>อายุ</th><th>หมู่บ้าน / บ้านเลขที่</th><th>กลุ่ม ADL</th><th>กินยา 7 วัน</th><th>เช็กอินล่าสุด</th><th>ก้าวเดิน (เฉลี่ย 7 วัน)</th><th>สื่อที่เรียน</th><th>แฟ้ม 360°</th>
           </tr></thead>
           <tbody>
-            ${list.length ? list.map(p => `<tr>
+            ${list.length ? list.map(p => `<tr class="dash-row-click" data-open360="${esc(p.person_id)}">
               <td><b>${esc(p.person_id)}</b></td>
-              <td><b>${esc(p.name)}</b><br><span class="small">${esc(p.diseases || '-')}</span></td>
+              <td><b>${esc(p.name)}</b><br><span class="small">${esc(p.diseases || '-')}${p.latest_bp ? ' · BP ' + esc(p.latest_bp) : ''}</span></td>
               <td>${calcAge(p.dob) || '-'}</td>
               <td>${esc(p.village || '-')} ${esc(p.house || '')}</td>
-              <td>${adlBadge(p.adl_group, p.adl_score)}</td>
-              <td>${p.overdue_cga ? '<span class="badge badge-gold">ถึงรอบประเมิน</span>' : thaiDate(p.next_cga_date)}</td>
+              <td>${adlBadge(p.adl_group, p.adl_score)}${p.overdue_cga ? '<br><span class="badge badge-gold" style="margin-top:4px">ถึงรอบ CGA</span>' : ''}</td>
+              <td>${p.med_pct_7d === null || p.med_pct_7d === undefined ? '<span class="small">-</span>' : `<span class="badge ${p.med_pct_7d >= 80 ? 'badge-ok' : 'badge-warn'}">${p.med_pct_7d}%</span>`}</td>
               <td>${esc(p.last_checkin_val)}<br><span class="small">${esc(String(p.last_checkin_at || '').slice(0, 16))}</span></td>
               <td><b>${(p.today_steps || 0).toLocaleString()}</b><br><span class="small">เฉลี่ย ${(p.avg7_steps || 0).toLocaleString()}</span></td>
               <td>ดู ${p.learning_opened || 0} / จบ ${p.learning_completed || 0}${p.learning_help ? '<br><span class="badge badge-warn">ขออธิบายเพิ่ม ' + p.learning_help + '</span>' : ''}</td>
-              <td>${p.open_plans || 0}</td>
-              <td>${p.lat && p.lng ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}" target="_blank" rel="noopener">นำทาง</a>` : '-'}</td>
-            </tr>`).join('') : '<tr><td colspan="11" style="text-align:center;color:var(--mute);padding:24px">ไม่พบข้อมูลตามเงื่อนไขที่กรอง</td></tr>'}
+              <td><button type="button" class="btn btn-carer btn-sm" data-open360="${esc(p.person_id)}">${icon('eye', 15)} ดูแฟ้ม 360°</button></td>
+            </tr>`).join('') : '<tr><td colspan="10" style="text-align:center;color:var(--mute);padding:24px">ไม่พบข้อมูลตามเงื่อนไขที่กรอง</td></tr>'}
           </tbody>
         </table>
       </div>
@@ -216,9 +496,13 @@
     root.querySelector('#exp-full').onclick = () => exportCsv(false);
     root.querySelector('#exp-research').onclick = () => exportCsv(true);
     root.querySelector('#d-refresh').onclick = loadDashboard;
+    root.querySelectorAll('[data-open360]').forEach(el => {
+      el.onclick = e => {
+        e.stopPropagation();
+        openPerson360(el.dataset.open360);
+      };
+    });
   }
-
-  let myLocLayer = null, lastElderPts = [];
 
   function setLocStatus(text) {
     const el = root.querySelector('#map-loc-status');
@@ -294,7 +578,7 @@
       else if (p.adl_group === 'ติดเตียง') html = '<div style="width:18px;height:18px;border-radius:3px;background:#9F1239;border:2px solid #fff;transform:rotate(45deg)"></div>';
       const mIcon = L.divIcon({ html, className: '', iconSize: [22, 22], iconAnchor: [11, 11] });
       L.marker([lat, lng], { icon: mIcon })
-        .bindPopup(`<b>${esc(p.name)}</b> (${esc(p.person_id)})<br>กลุ่ม: <b>${esc(p.adl_group)}</b><br>${esc(p.village)} ${esc(p.house || '')}<br><a href="https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}" target="_blank" rel="noopener"><b>เปิดนำทาง Google Maps</b></a>`)
+        .bindPopup(`<b>${esc(p.name)}</b> (${esc(p.person_id)})<br>กลุ่ม: <b>${esc(p.adl_group)}</b><br>${esc(p.village)} ${esc(p.house || '')}<br><a href="#" onclick="window.__openPerson360('${esc(p.person_id)}');return false" style="font-weight:700">เปิดแฟ้ม 360°</a> · <a href="https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}" target="_blank" rel="noopener">นำทาง</a>`)
         .addTo(layerGroup);
     });
 

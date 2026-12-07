@@ -856,3 +856,121 @@ body.font-large input, body.font-large select, body.font-large textarea { font-s
   gap: 6px;
   box-shadow: var(--shadow-card);
 }
+
+/* ---------- Staff Dashboard 360-Degree Patient Modal ---------- */
+tr.dash-row-click { cursor: pointer; }
+tr.dash-row-click:hover td { background: #EBF5F3; }
+
+.p360-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(15, 23, 42, 0.58);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.p360-modal {
+  width: 100%;
+  max-width: 860px;
+  max-height: 90dvh;
+  background: var(--bg);
+  border-radius: 22px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.34);
+  border: 1px solid var(--line);
+}
+.p360-header {
+  background: var(--grad-carer);
+  color: #FFFFFF;
+  padding: 18px 20px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+}
+.p360-header h2 { color: #FFFFFF; font-size: 21px; }
+.p360-header .small { color: rgba(255, 255, 255, 0.86); }
+.p360-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.p360-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+.p360-kpi {
+  background: #FFFFFF;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+.p360-kpi-val {
+  font-family: 'Prompt', sans-serif;
+  font-size: 22px;
+  font-weight: 600;
+  margin-top: 2px;
+}
+.p360-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.p360-tab {
+  padding: 9px 14px;
+  border-radius: 11px;
+  border: 1.5px solid var(--line);
+  background: #FFFFFF;
+  color: var(--mute);
+  font-family: 'Prompt', sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.p360-tab.active {
+  background: var(--indigo);
+  border-color: var(--indigo);
+  color: #FFFFFF;
+}
+.mc-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.mc-ok { background: #DCFCE7; color: #166534; border: 1px solid #86EFAC; }
+.mc-miss { background: #F1F5F9; color: #64748B; border: 1px dashed #CBD5E1; }
+.p360-tl-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 11px 13px;
+  border-radius: 13px;
+  background: #FFFFFF;
+  border: 1px solid var(--line);
+}
+.p360-tag {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 8px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.p360-tag.teal { background: var(--teal-l); color: var(--teal-d); }
+.p360-tag.gold { background: var(--gold-l); color: var(--gold-t); }
+.p360-tag.navy { background: var(--indigo-l); color: var(--indigo); }
+.p360-tag.red { background: var(--red-l); color: var(--red); }

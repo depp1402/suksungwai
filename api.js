@@ -404,19 +404,27 @@
     }
     if (action === 'dashboardSummary') {
       if (String(payload.pin) !== '123456') return { ok: false, error: 'รหัส PIN โหมดทดลองคือ 123456' };
+      const min7d = addDays(-6);
       const enriched = db.persons.map(p => {
         const checks = db.health_logs.filter(l => l.person_id === p.person_id && l.type === 'checkin');
         const last = checks[checks.length - 1];
+        const lastBp = db.health_logs.filter(l => l.person_id === p.person_id && l.type === 'bp').pop();
         const openPlans = db.care_plans.filter(pl => pl.person_id === p.person_id && pl.status !== 'เสร็จแล้ว').length;
         const overdue = !p.next_cga_date || p.next_cga_date <= today;
         const lls = (db.learning_logs || []).filter(l => l.person_id === p.person_id);
         const sls = (db.step_logs || []).filter(s => s.person_id === p.person_id);
         const tStep = sls.find(s => s.date === today);
         const avg7 = sls.length ? Math.round(sls.slice(-7).reduce((a, x) => a + (Number(x.steps) || 0), 0) / sls.slice(-7).length) : 0;
+        const pMeds = (db.medications || []).filter(m => m.person_id === p.person_id);
+        const pMedLogs7 = (db.med_logs || []).filter(ml => ml.person_id === p.person_id && ml.date >= min7d && ml.status === 'taken');
+        const medPct7 = pMeds.length ? Math.min(100, Math.round((pMedLogs7.length / (pMeds.length * 7)) * 100)) : null;
         return Object.assign({}, p, {
           overdue_cga: overdue,
           last_checkin_at: last ? last.datetime : '',
           last_checkin_val: last ? last.value : 'ยังไม่เคยเช็กอิน',
+          latest_bp: lastBp ? (lastBp.value + (lastBp.value2 ? '/' + lastBp.value2 : '')) : '',
+          med_count: pMeds.length,
+          med_pct_7d: medPct7,
           assessment_count: db.assessments.filter(a => a.person_id === p.person_id).length,
           open_plans: openPlans,
           learning_opened: new Set(lls.map(l => l.content_id)).size,
@@ -445,6 +453,42 @@
           sosRecent: db.sos_events,
           learningRecent: (db.learning_logs || []).slice(-15).reverse()
         }
+      };
+    }
+    if (action === 'personDetail360') {
+      if (String(payload.pin) !== '123456') return { ok: false, error: 'รหัส PIN โหมดทดลองคือ 123456' };
+      const pid = String(payload.person_id || '').toUpperCase();
+      const p = db.persons.find(x => x.person_id === pid);
+      if (!p) return { ok: false, error: 'ไม่พบข้อมูลผู้สูงอายุ ' + pid };
+      const dates7 = [];
+      for (let i = 6; i >= 0; i--) dates7.push(addDays(-i));
+      const min7d = dates7[0];
+      const hLogs = (db.health_logs || []).filter(l => l.person_id === pid);
+      const sLogs = (db.step_logs || []).filter(s => s.person_id === pid).sort((a, b) => a.date < b.date ? -1 : 1);
+      const stepGoal = p.adl_group === 'ติดบ้าน' ? 2500 : 5000;
+      const meds = (db.medications || []).filter(m => m.person_id === pid);
+      const medLogs7 = (db.med_logs || []).filter(ml => ml.person_id === pid && ml.date >= min7d);
+      const medPct7 = meds.length ? Math.min(100, Math.round((medLogs7.filter(x => x.status === 'taken').length / (meds.length * 7)) * 100)) : null;
+      const learning = (db.learning_logs || []).filter(l => l.person_id === pid).slice().reverse();
+      const assessments = (db.assessments || []).filter(a => a.person_id === pid).slice().reverse();
+      const carePlans = (db.care_plans || []).filter(cp => cp.person_id === pid);
+      const visits = (db.visits || []).filter(v => v.person_id === pid).slice().reverse();
+      const sosEvents = (db.sos_events || []).filter(s => s.person_id === pid).slice().reverse();
+      const timeline = [];
+      hLogs.forEach(l => {
+        const tag = l.type === 'checkin' ? 'เช็กอิน' : l.type === 'bp' ? 'ความดัน' : l.type === 'sugar' ? 'น้ำตาล' : 'น้ำหนัก';
+        const tone = l.status && l.status !== 'ปกติ' ? 'gold' : 'teal';
+        const text = l.type === 'bp' ? `ความดัน ${l.value}/${l.value2} mmHg (${l.status})` : l.type === 'sugar' ? `น้ำตาล ${l.value} mg/dL (${l.status})` : l.type === 'weight' ? `น้ำหนัก ${l.value} กก.` : `เช็กอิน: ${l.value}`;
+        timeline.push({ dt: l.datetime, tag, tone, text });
+      });
+      learning.forEach(ll => timeline.push({ dt: ll.datetime, tag: 'คลังความรู้', tone: ll.status === 'need_help' ? 'gold' : 'teal', text: (ll.status === 'need_help' ? 'ขอคำอธิบายเพิ่ม: ' : 'ดูคลิป: ') + ll.title }));
+      visits.forEach(v => timeline.push({ dt: v.date + ' 10:00:00', tag: 'เยี่ยมบ้าน', tone: 'navy', text: 'เยี่ยมบ้าน' + (v.bp ? ' BP ' + v.bp : '') + (v.note ? ' · ' + v.note : '') }));
+      sosEvents.forEach(s => timeline.push({ dt: s.datetime, tag: 'SOS', tone: 'red', text: 'ขอความช่วยเหลือ · ' + (s.outcome || '') }));
+      timeline.sort((a, b) => a.dt < b.dt ? 1 : -1);
+      return {
+        ok: true, person: p, carers: personCarers(pid), health_logs: hLogs, step_logs: sLogs, step_goal: stepGoal,
+        medications: meds, med_logs_7d: medLogs7, dates_7d: dates7, med_pct_7d: medPct7,
+        appointments: upcomingAppts(pid), learning_logs: learning, assessments, care_plans: carePlans, visits, sos_events: sosEvents, timeline
       };
     }
     return { ok: false, error: 'unknown_action' };
