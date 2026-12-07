@@ -32,7 +32,7 @@ window.OnjaiViews.contents = async function (container, ctx) {
   });
 
   let logs = [];
-  if (ctx.me) {
+  if (ctx.me && !ctx.isCachePreview) {
     const lr = await call('getLearningLogs', {});
     if (lr && lr.ok) logs = lr.logs || [];
   }

@@ -16,6 +16,13 @@ window.OnjaiViews.settings = async function (container, ctx) {
   let fontLarge = localStorage.getItem('suksungwai_font_large') === '1';
 
   async function load() {
+    if (ctx.isCachePreview) {
+      if (ctx.dailySummary && ctx.dailySummary.steps && ctx.dailySummary.steps.goal) {
+        stepGoal = Number(ctx.dailySummary.steps.goal) || 5000;
+      }
+      render();
+      return;
+    }
     const res = await call('getDailySummary', { person_id: targetId });
     if (res && res.ok) {
       if (res.steps && res.steps.goal) stepGoal = Number(res.steps.goal) || 5000;
