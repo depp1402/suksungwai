@@ -12,10 +12,10 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 </head>
 <body>
-<div class="app-shell">
+<div class="app-shell" id="app-shell">
   <div id="demo-banner"></div>
   <header class="topbar" id="topbar">
-    <div class="brand">
+    <button type="button" class="brand brand-clickable" id="brand-profile-btn" aria-label="เปิดข้อมูลส่วนตัวและการตั้งค่า">
       <div class="brand-icon" id="brand-icon">
         <svg class="ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M12 6v4m-2-2h4"/><path d="M14 21v-3a2 2 0 0 0-4 0v3"/><path d="M18 11h2a2 2 0 0 1 2 2v8H2v-8a2 2 0 0 1 2-2h2"/><path d="M18 21V5a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16"/>
@@ -25,7 +25,7 @@
         <div class="brand-title">สุขสูงวัย</div>
         <div class="brand-sub" id="brand-sub">ระบบดูแลผู้สูงอายุในชุมชน</div>
       </div>
-    </div>
+    </button>
     <div class="topbar-right">
       <span class="id-pill" id="brand-code" style="display:none"></span>
       <button type="button" class="btn-top-close" id="btn-close-top" aria-label="ปิดหน้าต่าง">
@@ -36,15 +36,18 @@
   </header>
   <div id="demo-nav"></div>
   <main id="app" aria-live="polite"><p class="sub">กำลังเปิดระบบ...</p></main>
+  <nav id="bottom-nav" class="bottom-nav" style="display:none" aria-label="เมนูหลัก"></nav>
 </div>
 
 <script src="./config.js"></script>
 <script src="./contents_data.js"></script>
 <script src="./api.js"></script>
 <script src="./views/register.js"></script>
+<script src="./views/hub.js"></script>
 <script src="./views/meds.js"></script>
 <script src="./views/health.js"></script>
 <script src="./views/contents.js"></script>
+<script src="./views/settings.js"></script>
 <script src="./views/carelinks.js"></script>
 <script src="./views/cga.js"></script>
 <script src="./views/gis.js"></script>
@@ -53,21 +56,59 @@
 (async function boot() {
   const { DEMO, call, esc, icon, getDemoRole, setDemoRole, resetDemo } = window.OnjaiAPI;
   const app = document.getElementById('app');
+  const shell = document.getElementById('app-shell');
+  const bottomNav = document.getElementById('bottom-nav');
+  if (localStorage.getItem('suksungwai_font_large') === '1') {
+    document.body.classList.add('font-large');
+  }
+
   const qs = new URLSearchParams(location.search);
-  let currentPage = qs.get('page') || (DEMO ? 'health' : 'register');
-  let currentParams = { pid: qs.get('pid') || '', cid: qs.get('cid') || '', vid: qs.get('vid') || '', tab: qs.get('tab') || '' };
-  let ctx = { me: null, elders: [], config: null, params: currentParams, navigate };
+  let requestedPage = qs.get('page') || '';
+  let currentPage = requestedPage || (DEMO ? 'hub' : 'register');
+  let currentParams = {
+    pid: qs.get('pid') || '',
+    cid: qs.get('cid') || '',
+    vid: qs.get('vid') || '',
+    tab: qs.get('tab') || '',
+    sub: qs.get('sub') || ''
+  };
+  let ctx = { me: null, elders: [], carers: [], config: null, params: currentParams, navigate, reloadMe: loadMe };
 
   const PAGES = [
-    { id: 'register', label: 'ลงทะเบียน', role: 'all' },
-    { id: 'meds', label: 'ยาของฉัน', role: 'elder' },
+    { id: 'hub', label: 'หน้าหลักวันนี้', role: 'elder' },
     { id: 'health', label: 'สมุดสุขภาพ', role: 'elder' },
+    { id: 'meds', label: 'ยา & นัดหมอ', role: 'elder' },
+    { id: 'contents', label: 'คลังความรู้', role: 'all' },
+    { id: 'settings', label: 'ตั้งค่า', role: 'elder' },
+    { id: 'register', label: 'ลงทะเบียน', role: 'all' },
     { id: 'carelinks', label: 'รายชื่อดูแล', role: 'carer' },
     { id: 'cga', label: 'ประเมิน CGA', role: 'carer' },
     { id: 'gis', label: 'แผนที่ GIS', role: 'carer' },
-    { id: 'careplan', label: 'แผนดูแล/เยี่ยมบ้าน', role: 'carer' },
-    { id: 'contents', label: 'คลังความรู้', role: 'all' }
+    { id: 'careplan', label: 'แผนดูแล/เยี่ยมบ้าน', role: 'carer' }
   ];
+
+  const ELDER_TABS = [
+    { id: 'hub', label: 'วันนี้', icon: 'home' },
+    { id: 'health', label: 'สุขภาพ', icon: 'activity' },
+    { id: 'meds', label: 'ยา & นัด', icon: 'calendar' },
+    { id: 'contents', label: 'ความรู้', icon: 'video' },
+    { id: 'settings', label: 'ตั้งค่า', icon: 'user' }
+  ];
+
+  function renderBottomNav() {
+    const isElder = ctx.me && ctx.me.role === 'elder';
+    const show = isElder && currentPage !== 'register';
+    bottomNav.style.display = show ? 'grid' : 'none';
+    shell.classList.toggle('has-bottom-nav', show);
+    if (!show) return;
+    bottomNav.innerHTML = ELDER_TABS.map(t => `<button type="button" class="nav-item ${currentPage === t.id ? 'active' : ''}" data-btab="${t.id}">
+      ${icon(t.icon, 20)}
+      <span>${t.label}</span>
+    </button>`).join('');
+    bottomNav.querySelectorAll('[data-btab]').forEach(b => {
+      b.onclick = () => navigate(b.dataset.btab, {});
+    });
+  }
 
   function renderDemoChrome() {
     if (!DEMO) return;
@@ -85,10 +126,10 @@
       ${PAGES.map(p => `<button type="button" class="demo-chip ${p.role === 'carer' ? 'carer' : ''} ${currentPage === p.id ? 'active' : ''}" data-nav="${p.id}">${p.label}</button>`).join('')}
     </nav>`;
 
-    document.getElementById('sw-elder').onclick = async () => { setDemoRole('elder'); await loadMe(); navigate('health', { tab: 'steps' }); };
-    document.getElementById('sw-carer').onclick = async () => { setDemoRole('carer'); await loadMe(); navigate('carelinks'); };
+    document.getElementById('sw-elder').onclick = async () => { setDemoRole('elder'); await loadMe(); navigate('hub', {}); };
+    document.getElementById('sw-carer').onclick = async () => { setDemoRole('carer'); await loadMe(); navigate('carelinks', {}); };
     document.getElementById('btn-reset-demo').onclick = resetDemo;
-    document.querySelectorAll('[data-nav]').forEach(b => b.onclick = () => navigate(b.dataset.nav));
+    document.querySelectorAll('[data-nav]').forEach(b => b.onclick = () => navigate(b.dataset.nav, {}));
   }
 
   async function loadMe() {
@@ -97,6 +138,7 @@
       ctx.config = res.config || {};
       ctx.me = res.registered ? res.me : null;
       ctx.elders = res.elders || [];
+      ctx.carers = res.carers || [];
     } else {
       const cfg = await call('getConfig', {});
       ctx.config = cfg.ok ? cfg : {};
@@ -122,11 +164,16 @@
       currentPage = 'register';
     }
     renderDemoChrome();
-    const viewFn = window.OnjaiViews[currentPage] || window.OnjaiViews.register;
+    renderBottomNav();
+    const viewFn = window.OnjaiViews[currentPage] || window.OnjaiViews.hub || window.OnjaiViews.register;
     app.innerHTML = '';
+    window.scrollTo({ top: 0, behavior: 'instant' });
     await viewFn(app, ctx);
   }
 
+  document.getElementById('brand-profile-btn').onclick = () => {
+    if (ctx.me && ctx.me.role === 'elder') navigate('settings', { sub: 'profile' });
+  };
   document.getElementById('btn-close-top').onclick = () => {
     if (!DEMO && typeof liff !== 'undefined' && liff.isInClient()) liff.closeWindow();
     else if (DEMO) location.href = './dashboard.html';
@@ -139,6 +186,9 @@
       if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
     }
     await loadMe();
+    if (!requestedPage && ctx.me) {
+      currentPage = ctx.me.role === 'elder' ? 'hub' : 'carelinks';
+    }
     await navigate(currentPage, currentParams);
   } catch (e) {
     app.innerHTML = `<div class="card-alert"><h2>เปิดหน้าเว็บไม่สำเร็จ</h2><p class="small" style="margin-top:6px">${esc(e.message || e)}</p></div>`;

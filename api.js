@@ -59,6 +59,10 @@
       med_logs: [
         { log_id: 'ML-0001', med_id: 'MED-001', person_id: 'UJ-0001', date: today, slot: 'เช้า หลังอาหาร', taken_at: today + ' 08:15:00', status: 'taken', recorded_by: 'self' }
       ],
+      appointments: [
+        { appt_id: 'AP-0001', person_id: 'UJ-0001', date: addDays(3), time: '08:30', place: 'รพ.สต. ตัวอย่าง · คลินิกความดัน', note: 'งดน้ำและอาหารหลังเที่ยงคืน เพื่อเจาะเลือด' },
+        { appt_id: 'AP-0002', person_id: 'UJ-0001', date: addDays(18), time: '09:30', place: 'โรงพยาบาลชุมชน · ตรวจสุขภาพประจำปี', note: 'นำบัตรประชาชนและสมุดประจำตัวไปด้วย' }
+      ],
       health_logs: [
         { person_id: 'UJ-0001', datetime: addDays(-6) + ' 08:20:00', type: 'bp', value: 132, value2: 82, status: 'ปกติ', recorded_by: 'self' },
         { person_id: 'UJ-0001', datetime: addDays(-3) + ' 08:10:00', type: 'bp', value: 144, value2: 88, status: 'สูงกว่าเกณฑ์', recorded_by: 'self' },
@@ -149,11 +153,24 @@
       });
     };
 
+    const personCarers = (pid) => {
+      return (db.care_links || []).filter(l => l.person_id === pid).map(l => {
+        const u = (db.users || []).find(x => x.user_id === l.user_id);
+        return u ? { user_id: u.user_id, name: u.name, role: u.role, phone: u.phone, relation: l.relation || u.relation || 'ผู้ดูแล', unit: u.unit || '' } : null;
+      }).filter(Boolean);
+    };
+    const upcomingAppts = (pid) => {
+      const baseMs = new Date(today + 'T00:00:00').getTime();
+      return (db.appointments || []).filter(a => a.person_id === pid && a.date >= today)
+        .map(a => Object.assign({}, a, { days_left: Math.round((new Date(a.date + 'T00:00:00').getTime() - baseMs) / 86400000) }))
+        .sort((a, b) => a.date < b.date ? -1 : 1);
+    };
+
     if (action === 'getConfig') {
       return { ok: true, settings: db.settings, villages: db.villages, contents: db.contents };
     }
     if (action === 'me') {
-      return { ok: true, registered: true, me, elders: isElder ? [db.persons[0]] : carerElders(), config: { settings: db.settings, villages: db.villages, contents: db.contents } };
+      return { ok: true, registered: true, me, elders: isElder ? [db.persons[0]] : carerElders(), carers: isElder ? personCarers(db.persons[0].person_id) : [], config: { settings: db.settings, villages: db.villages, contents: db.contents } };
     }
     if (action === 'register') {
       const f = payload.form || {};
@@ -194,7 +211,7 @@
     }
     if (action === 'getMeds') {
       const pid = payload.person_id || me.code;
-      return { ok: true, person_id: pid, date: today, meds: db.medications.filter(m => m.person_id === pid), todayLogs: db.med_logs.filter(l => l.person_id === pid && l.date === today) };
+      return { ok: true, person_id: pid, date: today, meds: db.medications.filter(m => m.person_id === pid), todayLogs: db.med_logs.filter(l => l.person_id === pid && l.date === today), appointments: upcomingAppts(pid) };
     }
     if (action === 'logMed') {
       const pid = payload.person_id || me.code;
@@ -323,8 +340,67 @@
       const tRow = list.find(s => s.date === today);
       const avg7 = list.length ? Math.round(list.slice(-7).reduce((a, x) => a + (Number(x.steps) || 0), 0) / list.slice(-7).length) : 0;
       const p = db.persons.find(x => x.person_id === pid);
-      const goal = p && p.adl_group === 'ติดบ้าน' ? 2500 : 5000;
+      const goal = (tRow && Number(tRow.goal)) || (p && p.adl_group === 'ติดบ้าน' ? 2500 : 5000);
       return { ok: true, person_id: pid, date: today, today_steps: tRow ? Number(tRow.steps) : 0, goal, avg7, sync_token: 'SK-DEMO' + pid.slice(-4), logs: list };
+    }
+    if (action === 'getDailySummary') {
+      const pid = payload.person_id || me.code;
+      const p = db.persons.find(x => x.person_id === pid) || db.persons[0];
+      const hLogs = (db.health_logs || []).filter(l => l.person_id === pid);
+      const todayCheck = hLogs.filter(l => l.type === 'checkin' && String(l.datetime).slice(0, 10) === today).pop() || null;
+      const lastBp = hLogs.filter(l => l.type === 'bp').pop() || null;
+      const lastSugar = hLogs.filter(l => l.type === 'sugar').pop() || null;
+      const lastWeight = hLogs.filter(l => l.type === 'weight').pop() || null;
+      const sLogs = (db.step_logs || []).filter(s => s.person_id === pid);
+      const tStep = sLogs.find(s => s.date === today);
+      const goal = (tStep && Number(tStep.goal)) || (p && p.adl_group === 'ติดบ้าน' ? 2500 : 5000);
+      const meds = (db.medications || []).filter(m => m.person_id === pid);
+      const takenIds = new Set((db.med_logs || []).filter(l => l.person_id === pid && l.date === today).map(l => l.med_id));
+      const nextMed = meds.find(m => !takenIds.has(m.med_id)) || null;
+      const appts = upcomingAppts(pid);
+      return {
+        ok: true, person_id: pid, date: today,
+        checkin: todayCheck, latest_bp: lastBp, latest_sugar: lastSugar, latest_weight: lastWeight,
+        steps: { today_steps: tStep ? Number(tStep.steps) : 0, goal },
+        meds_summary: { total: meds.length, taken: meds.filter(m => takenIds.has(m.med_id)).length, next_med: nextMed },
+        next_appt: appts[0] || null,
+        carers: personCarers(pid)
+      };
+    }
+    if (action === 'saveCheckin') {
+      const pid = payload.person_id || me.code;
+      const mood = payload.mood || 'สบายดี';
+      const status = mood === 'สบายดี' ? 'ปกติ' : (mood === 'ไม่ค่อยสบาย' ? 'เตือน' : 'ฉุกเฉิน');
+      const t = nowStr();
+      db.health_logs.push({ person_id: pid, datetime: t, type: 'checkin', value: mood, value2: '', status, recorded_by: me.code });
+      if (mood === 'อยากให้ช่วย') {
+        db.sos_events.push({ sos_id: 'SOS-' + String(db.sos_events.length + 1).padStart(4, '0'), person_id: pid, datetime: t, action: 'hub_sos', lat: payload.lat || '', lng: payload.lng || '', notified: 1, resolved_by: '', outcome: '' });
+      }
+      saveDB(db);
+      return { ok: true, mood, status, datetime: t, notified: mood === 'สบายดี' ? 0 : 1 };
+    }
+    if (action === 'updateProfile') {
+      const pid = payload.person_id || me.code;
+      const p = db.persons.find(x => x.person_id === pid);
+      if (!p) return { ok: false, error: 'ไม่พบข้อมูลผู้ใช้' };
+      const u = payload.updates || payload || {};
+      ['name', 'phone', 'diseases', 'right', 'village', 'house', 'em_name', 'em_phone', 'lat', 'lng'].forEach(k => {
+        if (u[k] !== undefined) p[k] = u[k];
+      });
+      if (payload.step_goal) {
+        const sg = Number(payload.step_goal) || 5000;
+        const ex = (db.step_logs || []).find(s => s.person_id === pid && s.date === today);
+        if (ex) ex.goal = sg;
+        else db.step_logs.push({ step_id: 'ST-' + (db.step_logs.length + 1), person_id: pid, date: today, steps: 0, distance_m: 0, duration_min: 0, source: 'goal_set', goal: sg });
+      }
+      saveDB(db);
+      return { ok: true, person: p };
+    }
+    if (action === 'unlinkCarer') {
+      const pid = payload.person_id || me.code;
+      db.care_links = (db.care_links || []).filter(l => !(l.person_id === pid && l.user_id === payload.user_id));
+      saveDB(db);
+      return { ok: true, carers: personCarers(pid) };
     }
     if (action === 'dashboardSummary') {
       if (String(payload.pin) !== '123456') return { ok: false, error: 'รหัส PIN โหมดทดลองคือ 123456' };
@@ -440,12 +516,56 @@
     tent: '<path d="M3 20L12 4l9 16H3z"/><path d="M12 12v8"/>',
     droplet: '<path d="M12 2.7l5.7 6.8a7.5 7.5 0 1 1-11.4 0L12 2.7z"/>',
     scale: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 10a4 4 0 0 1 8 0"/><line x1="12" y1="10" x2="14" y2="8"/>',
+    calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M20 21a8 8 0 0 0-16 0"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/>',
+    trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>',
     x: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>'
   };
   function icon(name, size) {
     const s = size || 18;
     const body = ICONS[name] || ICONS.heart;
     return `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+  }
+
+  function faceIcon(type, size) {
+    const s = size || 44;
+    if (type === 'ok') {
+      return `<svg width="${s}" height="${s}" viewBox="0 0 48 48" aria-hidden="true">
+        <circle cx="24" cy="24" r="21" fill="#DCFCE7" stroke="#0F766E" stroke-width="2.6"/>
+        <circle cx="15" cy="26.5" r="3.2" fill="#86EFAC" opacity="0.8"/>
+        <circle cx="33" cy="26.5" r="3.2" fill="#86EFAC" opacity="0.8"/>
+        <circle cx="17" cy="19.5" r="2.7" fill="#0B5D51"/>
+        <circle cx="31" cy="19.5" r="2.7" fill="#0B5D51"/>
+        <circle cx="17.8" cy="18.6" r="0.85" fill="#FFFFFF"/>
+        <circle cx="31.8" cy="18.6" r="0.85" fill="#FFFFFF"/>
+        <path d="M13.5 14.5 Q17 12.5 20.2 14.3" fill="none" stroke="#0B5D51" stroke-width="2" stroke-linecap="round"/>
+        <path d="M27.8 14.3 Q31 12.5 34.5 14.5" fill="none" stroke="#0B5D51" stroke-width="2" stroke-linecap="round"/>
+        <path d="M15.5 28 Q24 36.5 32.5 28" fill="none" stroke="#0B5D51" stroke-width="2.8" stroke-linecap="round"/>
+      </svg>`;
+    }
+    if (type === 'unwell') {
+      return `<svg width="${s}" height="${s}" viewBox="0 0 48 48" aria-hidden="true">
+        <circle cx="24" cy="24" r="21" fill="#FEF3C7" stroke="#D97706" stroke-width="2.6"/>
+        <path d="M13 16.5 L20 14.2" fill="none" stroke="#92400E" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M35 16.5 L28 14.2" fill="none" stroke="#92400E" stroke-width="2.2" stroke-linecap="round"/>
+        <circle cx="17" cy="21" r="2.6" fill="#92400E"/>
+        <circle cx="31" cy="21" r="2.6" fill="#92400E"/>
+        <path d="M16.5 32.5 Q24 27 31.5 32.5" fill="none" stroke="#92400E" stroke-width="2.6" stroke-linecap="round"/>
+        <path d="M38.5 14.5 C38.5 14.5 41.5 18.2 41.5 20.2 A3 3 0 0 1 35.5 20.2 C35.5 18.2 38.5 14.5 38.5 14.5 Z" fill="#38BDF8" stroke="#0284C7" stroke-width="1.2"/>
+      </svg>`;
+    }
+    return `<svg width="${s}" height="${s}" viewBox="0 0 48 48" aria-hidden="true">
+      <circle cx="24" cy="24" r="21" fill="#FEE4E2" stroke="#B42318" stroke-width="2.6"/>
+      <path d="M12.5 16.8 L20.2 13.5" fill="none" stroke="#991B1B" stroke-width="2.4" stroke-linecap="round"/>
+      <path d="M35.5 16.8 L27.8 13.5" fill="none" stroke="#991B1B" stroke-width="2.4" stroke-linecap="round"/>
+      <circle cx="17" cy="21" r="2.9" fill="#991B1B"/>
+      <circle cx="31" cy="21" r="2.9" fill="#991B1B"/>
+      <circle cx="17.8" cy="20" r="0.9" fill="#FFFFFF"/>
+      <circle cx="31.8" cy="20" r="0.9" fill="#FFFFFF"/>
+      <ellipse cx="24" cy="31.5" rx="5.2" ry="4.5" fill="#991B1B"/>
+      <path d="M20.5 33.8 Q24 31.8 27.5 33.8" fill="none" stroke="#FCA5A5" stroke-width="1.5" stroke-linecap="round"/>
+    </svg>`;
   }
 
   window.OnjaiAPI = {
@@ -456,6 +576,7 @@
     calcAge,
     adlBadge,
     icon,
+    faceIcon,
     setDemoRole(role) {
       const db = loadDB();
       db.demoRole = role;
