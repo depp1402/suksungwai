@@ -113,7 +113,8 @@ window.OnjaiViews.cga = function (container, ctx) {
     return { results, suggested };
   }
 
-  function render() {
+  function render(scrollToTop) {
+    const prevScrollY = window.scrollY || document.documentElement.scrollTop || 0;
     const flow = toolFlow();
     const stepIdx = flow.indexOf(S.phase);
     const elder = ctx.elders.find(e => e.person_id === S.pid);
@@ -134,6 +135,7 @@ window.OnjaiViews.cga = function (container, ctx) {
       </div>`;
       container.querySelector('#cga-go-plan').onclick = () => ctx.navigate('careplan', { pid: S.pid });
       container.querySelector('#cga-go-gis').onclick = () => ctx.navigate('gis');
+      window.scrollTo(0, 0);
       return;
     }
 
@@ -160,7 +162,7 @@ window.OnjaiViews.cga = function (container, ctx) {
     } else if (S.phase === 'adl') {
       const score = ADL_ITEMS.reduce((s, it) => s + (Number(S.adl[it.id]) || 0), 0);
       body = `<div class="stack">
-        <div class="row-between"><h1>ADL (Barthel)</h1><span class="badge badge-social">${score} / 20 คะแนน</span></div>
+        <div class="row-between"><h1>ADL (Barthel)</h1><span id="adl-score-badge" class="badge badge-social">${score} / 20 คะแนน</span></div>
         <p class="sub">12–20 ติดสังคม · 5–11 ติดบ้าน · 0–4 ติดเตียง</p>
         ${ADL_ITEMS.map(it => `<div class="card stack-sm">
           <b>${it.q}</b>
@@ -260,12 +262,19 @@ window.OnjaiViews.cga = function (container, ctx) {
       </div>`;
 
     bind(flow, stepIdx);
-    window.scrollTo(0, 0);
+    if (scrollToTop) window.scrollTo(0, 0);
+    else window.scrollTo(0, prevScrollY);
   }
 
   function stopTimer() {
     if (timerHandle) { clearInterval(timerHandle); timerHandle = null; }
     S.tugRunning = false;
+  }
+
+  function setGroupPressed(attr, key, val) {
+    container.querySelectorAll(`[${attr}="${key}"]`).forEach(el => {
+      el.setAttribute('aria-pressed', String(el.dataset.val) === String(val) ? 'true' : 'false');
+    });
   }
 
   function bind(flow, stepIdx) {
@@ -275,17 +284,37 @@ window.OnjaiViews.cga = function (container, ctx) {
       const t = b.dataset.tool;
       if (S.selectedTools.includes(t)) S.selectedTools = S.selectedTools.filter(x => x !== t);
       else S.selectedTools.push(t);
-      render();
+      render(false);
     });
-    container.querySelectorAll('[data-adl]').forEach(b => b.onclick = () => { S.adl[b.dataset.adl] = Number(b.dataset.val); render(); });
-    container.querySelectorAll('[data-mc]').forEach(b => b.onclick = () => { S.minicog[b.dataset.mc] = Number(b.dataset.val); render(); });
-    container.querySelectorAll('[data-q2]').forEach(b => b.onclick = () => { S.q2[b.dataset.q2] = Number(b.dataset.val); render(); });
-    container.querySelectorAll('[data-q9]').forEach(b => b.onclick = () => { S.q9[b.dataset.q9] = Number(b.dataset.val); render(); });
-    container.querySelectorAll('[data-mna]').forEach(b => b.onclick = () => { S.mna[b.dataset.mna] = Number(b.dataset.val); render(); });
+    container.querySelectorAll('[data-adl]').forEach(b => b.onclick = () => {
+      S.adl[b.dataset.adl] = Number(b.dataset.val);
+      setGroupPressed('data-adl', b.dataset.adl, b.dataset.val);
+      const badge = container.querySelector('#adl-score-badge');
+      if (badge) {
+        const sc = ADL_ITEMS.reduce((s, it) => s + (Number(S.adl[it.id]) || 0), 0);
+        badge.textContent = sc + ' / 20 คะแนน';
+      }
+    });
+    container.querySelectorAll('[data-mc]').forEach(b => b.onclick = () => {
+      S.minicog[b.dataset.mc] = Number(b.dataset.val);
+      setGroupPressed('data-mc', b.dataset.mc, b.dataset.val);
+    });
+    container.querySelectorAll('[data-q2]').forEach(b => b.onclick = () => {
+      S.q2[b.dataset.q2] = Number(b.dataset.val);
+      render(false);
+    });
+    container.querySelectorAll('[data-q9]').forEach(b => b.onclick = () => {
+      S.q9[b.dataset.q9] = Number(b.dataset.val);
+      setGroupPressed('data-q9', b.dataset.q9, b.dataset.val);
+    });
+    container.querySelectorAll('[data-mna]').forEach(b => b.onclick = () => {
+      S.mna[b.dataset.mna] = Number(b.dataset.val);
+      setGroupPressed('data-mna', b.dataset.mna, b.dataset.val);
+    });
 
     const tugBtn = container.querySelector('#tug-toggle');
     if (tugBtn) tugBtn.onclick = () => {
-      if (S.tugRunning) { stopTimer(); render(); }
+      if (S.tugRunning) { stopTimer(); render(false); }
       else {
         S.tugRunning = true; S.tugStart = performance.now();
         tugBtn.textContent = 'หยุดจับเวลา'; tugBtn.className = 'btn btn-red btn-full';
@@ -299,42 +328,42 @@ window.OnjaiViews.cga = function (container, ctx) {
       }
     };
     const tugReset = container.querySelector('#tug-reset');
-    if (tugReset) tugReset.onclick = () => { stopTimer(); S.tugSec = ''; render(); };
+    if (tugReset) tugReset.onclick = () => { stopTimer(); S.tugSec = ''; render(false); };
     const tugInp = container.querySelector('#tug-inp');
     if (tugInp) tugInp.oninput = e => { S.tugSec = e.target.value; };
     const ap = container.querySelector('#cga-autoplan');
     if (ap) ap.onchange = e => { S.autoCreatePlans = e.target.checked; };
 
     const back = container.querySelector('#cga-back');
-    if (back) back.onclick = () => { stopTimer(); S.err = ''; S.phase = flow[stepIdx - 1]; render(); };
+    if (back) back.onclick = () => { stopTimer(); S.err = ''; S.phase = flow[stepIdx - 1]; render(true); };
     const next = container.querySelector('#cga-next');
     if (next) next.onclick = async () => {
       stopTimer();
       if (S.phase === 'select') {
-        if (!S.pid) { S.err = 'กรุณาเลือกผู้สูงอายุก่อน'; return render(); }
-        if (!S.selectedTools.length) { S.err = 'กรุณาเลือกอย่างน้อย 1 เครื่องมือ'; return render(); }
+        if (!S.pid) { S.err = 'กรุณาเลือกผู้สูงอายุก่อน'; return render(false); }
+        if (!S.selectedTools.length) { S.err = 'กรุณาเลือกอย่างน้อย 1 เครื่องมือ'; return render(false); }
       }
       if (S.phase === 'adl' && ADL_ITEMS.some(it => S.adl[it.id] === undefined)) {
-        S.err = 'กรุณาตอบให้ครบทั้ง 10 ข้อ'; return render();
+        S.err = 'กรุณาตอบให้ครบทั้ง 10 ข้อ'; return render(false);
       }
       if (S.phase === 'tug' && (!S.tugSec || parseFloat(S.tugSec) <= 0)) {
-        S.err = 'กรุณาจับเวลาหรือกรอกจำนวนวินาที'; return render();
+        S.err = 'กรุณาจับเวลาหรือกรอกจำนวนวินาที'; return render(false);
       }
       if (S.phase === 'mna' && MNA_ITEMS.some(it => S.mna[it.id] === undefined)) {
-        S.err = 'กรุณาตอบให้ครบทั้ง 6 ข้อ'; return render();
+        S.err = 'กรุณาตอบให้ครบทั้ง 6 ข้อ'; return render(false);
       }
       if (S.phase === 'review') {
-        S.busy = true; S.err = ''; render();
+        S.busy = true; S.err = ''; render(false);
         const { results, suggested } = computeResults();
         const res = await call('submitCga', { person_id: S.pid, results, autoCreatePlans: S.autoCreatePlans, suggestedPlans: suggested });
         S.busy = false;
-        if (!res.ok) { S.err = res.error || 'บันทึกไม่สำเร็จ'; return render(); }
+        if (!res.ok) { S.err = res.error || 'บันทึกไม่สำเร็จ'; return render(false); }
         S.savedRes = res; S.phase = 'done';
-        return render();
+        return render(true);
       }
-      S.err = ''; S.phase = flow[stepIdx + 1]; render();
+      S.err = ''; S.phase = flow[stepIdx + 1]; render(true);
     };
   }
 
-  render();
+  render(true);
 };
