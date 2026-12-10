@@ -3,13 +3,29 @@
  */
 window.OnjaiViews = window.OnjaiViews || {};
 window.OnjaiViews.health = async function (container, ctx) {
-  const { esc, call, icon } = window.OnjaiAPI;
+  const { esc, call, icon, befastIcon, openLineCall } = window.OnjaiAPI;
   let targetId = ctx.params.pid || (ctx.elders[0] && ctx.elders[0].person_id) || ctx.me.code;
-  let tab = ctx.params.tab === 'steps' ? 'steps' : (ctx.params.tab || 'steps'); // steps | bp | sugar | weight
+  let tab = ['steps', 'bp', 'weight', 'befast'].indexOf(ctx.params.tab) >= 0 ? ctx.params.tab : 'steps';
   let logs = [];
   let stepData = { today_steps: 0, goal: 5000, avg7: 0, sync_token: '', logs: [] };
   let msg = '', isAlert = false, showAutoGuide = false, guideOS = 'ios';
   let walk = { running: false, startMs: 0, sec: 0, distM: 0, lastPos: null, watchId: null, timerId: null };
+  let bfAnswers = {}, bfOnset = 'เพิ่งเป็นเมื่อสักครู่';
+  const BF_ITEMS = [
+    { key: 'B', code: 'B · การทรงตัว', q: 'เดินเซ ทรงตัวไม่อยู่ หรือเวียนหัวบ้านหมุนเฉียบพลัน?' },
+    { key: 'E', code: 'E · การมองเห็น', q: 'ตามัว มองเห็นภาพซ้อน หรือมองไม่เห็นเฉียบพลัน?' },
+    { key: 'F', code: 'F · ใบหน้า', q: 'ยิ้มแล้วมุมปากตก หรือหน้าเบี้ยวข้างใดข้างหนึ่ง?' },
+    { key: 'A', code: 'A · แขนขาอ่อนแรง', q: 'ยกแขนไม่ขึ้น แขนหรือขาอ่อนแรง/ชาครึ่งซีก?' },
+    { key: 'S', code: 'S · การพูด', q: 'พูดไม่ชัด ลิ้นแข็ง นึกคำไม่ออก หรือฟังไม่เข้าใจ?' }
+  ];
+  function nowLocalStr() {
+    const d = new Date(), p = n => String(n).padStart(2, '0');
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':00';
+  }
+  function todayYmdLocal() {
+    const d = new Date(), p = n => String(n).padStart(2, '0');
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+  }
 
   async function load() {
     const [hRes, sRes] = await Promise.all([
@@ -194,24 +210,72 @@ window.OnjaiViews.health = async function (container, ctx) {
     const filtered = logs.filter(l => l.type === tab).slice(-7);
     const meta = {
       bp: { title: 'ความดันโลหิต', unit: 'mmHg', warn: 140, ic: 'activity' },
-      sugar: { title: 'น้ำตาลในเลือด', unit: 'mg/dL', warn: 140, ic: 'droplet' },
       weight: { title: 'น้ำหนักตัว', unit: 'กก.', warn: null, ic: 'scale' }
     }[tab];
+    const callUrl = (ctx.config && ctx.config.settings && ctx.config.settings.line_call_url) || 'https://lin.ee/u7qIa5U';
+    const posBf = BF_ITEMS.filter(it => bfAnswers[it.key] === 'yes');
+
+    const befastTabHtml = `<div class="stack">
+      ${msg ? `<div class="${isAlert ? 'card-alert' : 'ok-msg'}">${icon(isAlert ? 'alert' : 'checkCircle', 18)} <span>${esc(msg)}</span></div>` : ''}
+      <div class="card card-accent-elder stack-sm">
+        <h2 style="display:flex;align-items:center;gap:8px">${icon('alert', 20)} ประเมินสัญญาณเตือน BEFAST</h2>
+        ${posBf.length ? `
+          <div class="bf-alert-box">
+            <div class="row-between" style="flex-wrap:wrap;gap:6px">
+              <b style="color:var(--red);font-size:17px">T · เวลาคือชีวิต! พบอาการ ${posBf.length} ข้อ</b>
+              <span class="badge badge-bed">Golden Hour 4.5 ชม.</span>
+            </div>
+            <div class="small" style="color:#7F1D1D">อาการที่พบ: <b>${posBf.map(x => esc(x.code)).join(', ')}</b></div>
+            <div class="time-pills">
+              ${['เพิ่งเป็นเมื่อสักครู่', 'ไม่เกิน 1 ชม.', '1–4 ชม.', 'มากกว่า 4 ชม.'].map(t => `<button type="button" class="time-pill ${bfOnset === t ? 'active' : ''}" data-onset="${esc(t)}">${esc(t)}</button>`).join('')}
+            </div>
+            <a href="tel:1669" class="btn btn-red btn-full">${icon('phone', 18)} โทร 1669 เรียกรถฉุกเฉินทันที</a>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+              <button type="button" class="btn btn-red btn-sm" id="hl-bf-alert" style="background:#991B1B">แจ้ง อสม./ญาติด่วน</button>
+              <button type="button" class="btn btn-pri btn-sm" id="hl-bf-call">${icon('video', 15)} วิดีโอคอลพยาบาล</button>
+            </div>
+          </div>
+        ` : `<button type="button" class="btn btn-pri btn-full" id="hl-bf-ok">${icon('checkCircle', 18)} วันนี้ปกติครบทั้ง 5 ข้อ</button>`}
+        <div class="stack-sm">
+          ${BF_ITEMS.map(it => {
+            const v = bfAnswers[it.key];
+            return `<div class="bf-card ${v === 'ok' ? 'is-ok' : v === 'yes' ? 'is-yes' : ''}">
+              <div style="flex-shrink:0">${befastIcon(it.key, 48)}</div>
+              <div style="min-width:0;flex:1">
+                <div style="font-weight:700;font-size:15px;color:${v === 'yes' ? 'var(--red)' : 'var(--teal-d)'}">${esc(it.code)}</div>
+                <div style="font-size:14.5px;line-height:1.45;margin-top:2px">${esc(it.q)}</div>
+                <div class="yn-grid">
+                  <button type="button" class="yn-btn ${v === 'ok' ? 'ok-on' : ''}" data-bf="${it.key}" data-val="ok">ปกติ</button>
+                  <button type="button" class="yn-btn ${v === 'yes' ? 'yes-on' : ''}" data-bf="${it.key}" data-val="yes">มีอาการ</button>
+                </div>
+              </div>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>
+      <div class="card stack-sm">
+        <h3>ประวัติการเช็ก BEFAST ล่าสุด</h3>
+        ${filtered.length ? filtered.slice().reverse().map(l => `<div class="kv-row">
+          <span>${esc(String(l.datetime).slice(0, 16))}</span>
+          <span><b>${esc(l.value)}</b> <span class="badge ${l.status === 'ปกติ' || !l.status ? 'badge-ok' : 'badge-high'}">${esc(l.status || 'ปกติ')}</span></span>
+        </div>`).join('') : '<p class="small">ยังไม่มีประวัติการเช็ก BEFAST</p>'}
+      </div>
+    </div>`;
 
     container.innerHTML = `<div class="stack">
       <div>
         <h1 style="display:flex;align-items:center;gap:8px">${icon('activity', 24)} สมุดสุขภาพ</h1>
-        <p class="sub">ติดตามก้าวเดิน ความดัน น้ำตาล น้ำหนัก พร้อมแจ้งเตือนอัตโนมัติ</p>
+        <p class="sub">ติดตามก้าวเดิน ความดัน น้ำหนัก และประเมินอาการ BEFAST</p>
       </div>
       ${elderSelector}
       <div class="tabs" style="grid-template-columns:repeat(4,1fr)">
         <button type="button" class="tab-btn ${tab === 'steps' ? 'active' : ''}" data-tab="steps" style="font-size:14px">${icon('walk', 15)} ก้าวเดิน</button>
         <button type="button" class="tab-btn ${tab === 'bp' ? 'active' : ''}" data-tab="bp" style="font-size:14px">${icon('activity', 15)} ความดัน</button>
-        <button type="button" class="tab-btn ${tab === 'sugar' ? 'active' : ''}" data-tab="sugar" style="font-size:14px">${icon('droplet', 15)} น้ำตาล</button>
         <button type="button" class="tab-btn ${tab === 'weight' ? 'active' : ''}" data-tab="weight" style="font-size:14px">${icon('scale', 15)} น้ำหนัก</button>
+        <button type="button" class="tab-btn ${tab === 'befast' ? 'active' : ''}" data-tab="befast" style="font-size:14px">${icon('alert', 15)} BEFAST</button>
       </div>
 
-      ${tab === 'steps' ? renderStepsTab() : `
+      ${tab === 'steps' ? renderStepsTab() : tab === 'befast' ? befastTabHtml : `
       <div class="card card-accent-elder stack">
         <h2 style="display:flex;align-items:center;gap:8px">${icon(meta.ic, 20)} บันทึก${meta.title}</h2>
         ${tab === 'bp' ? `
@@ -219,8 +283,8 @@ window.OnjaiViews.health = async function (container, ctx) {
             <div class="field"><label for="hl-v1">ตัวบน (SYS)</label><input id="hl-v1" type="number" inputmode="numeric" placeholder="125"></div>
             <div class="field"><label for="hl-v2">ตัวล่าง (DIA)</label><input id="hl-v2" type="number" inputmode="numeric" placeholder="80"></div>
           </div>` : `
-          <div class="field"><label for="hl-v1">${meta.title} (${meta.unit})</label><input id="hl-v1" type="number" step="0.1" inputmode="decimal" placeholder="${tab === 'sugar' ? '115' : '56.5'}"></div>`}
-        <button type="button" class="btn btn-pri btn-full" id="hl-save">${icon('checkCircle', 18)} บันทึกค่าสุขภาพ</button>
+          <div class="field"><label for="hl-v1">${meta.title} (${meta.unit})</label><input id="hl-v1" type="number" step="0.1" inputmode="decimal" placeholder="56.5"></div>`}
+        <button type="button" class="btn btn-pri btn-full" id="hl-save">${icon('checkCircle', 18)} บันทึกข้อมูลวันนี้</button>
         ${msg ? `<div class="${isAlert ? 'card-alert' : 'ok-msg'}">${icon(isAlert ? 'alert' : 'checkCircle', 18)} <span>${esc(msg)}</span></div>` : ''}
       </div>
 
@@ -245,6 +309,20 @@ window.OnjaiViews.health = async function (container, ctx) {
     if (sel) sel.onchange = () => { stopWalkTimer(); targetId = sel.value; msg = ''; load(); };
     container.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { stopWalkTimer(); tab = b.dataset.tab; msg = ''; render(); });
 
+    const applyOptimisticSteps = (val, addMode) => {
+      const todayStr = todayYmdLocal();
+      const nextTotal = addMode ? (Number(stepData.today_steps) || 0) + val : Math.max(Number(stepData.today_steps) || 0, val);
+      stepData.today_steps = nextTotal;
+      const ex = (stepData.logs || []).find(r => String(r.date).slice(0, 10) === todayStr);
+      if (ex) ex.steps = nextTotal;
+      else (stepData.logs = stepData.logs || []).push({ date: todayStr, steps: nextTotal });
+      if (ctx.dailySummary && ctx.dailySummary.steps) {
+        ctx.dailySummary.steps.today_steps = nextTotal;
+        if (ctx.updateCachedSummary) ctx.updateCachedSummary(ctx.dailySummary);
+      }
+      return nextTotal;
+    };
+
     if (tab === 'steps') {
       const wkBtn = container.querySelector('#wk-toggle');
       if (wkBtn) wkBtn.onclick = async () => {
@@ -254,8 +332,12 @@ window.OnjaiViews.health = async function (container, ctx) {
           const distM = Math.round(walk.distM);
           stopWalkTimer();
           walk.sec = 0; walk.distM = 0; walk.lastPos = null;
+          const totalNow = applyOptimisticSteps(estSteps, true);
+          msg = `บันทึกการเดินเพิ่ม ${estSteps.toLocaleString()} ก้าวแล้ว (รวมวันนี้ ${totalNow.toLocaleString()} ก้าว)`;
+          isAlert = false;
+          render();
           const r = await call('syncSteps', { person_id: targetId, steps: estSteps, distance_m: distM, duration_min: durMin, source: 'liff_walk', add_mode: true });
-          if (r.ok) { msg = `บันทึกการเดินเพิ่ม ${estSteps.toLocaleString()} ก้าวแล้ว (รวมวันนี้ ${r.steps.toLocaleString()} ก้าว)`; isAlert = false; await load(); }
+          if (!r || !r.ok) { msg = (r && r.error) || 'บันทึกไม่สำเร็จ'; isAlert = true; render(); }
         } else {
           walk.running = true; walk.startMs = Date.now(); walk.sec = 0; walk.distM = 0; walk.lastPos = null;
           render();
@@ -282,13 +364,21 @@ window.OnjaiViews.health = async function (container, ctx) {
       if (stSave) stSave.onclick = async () => {
         const val = parseInt(container.querySelector('#st-inp').value, 10);
         if (!val || val < 0) { msg = 'กรุณากรอกจำนวนก้าวให้ถูกต้อง'; isAlert = true; return render(); }
+        const totalNow = applyOptimisticSteps(val, false);
+        msg = `บันทึกก้าวเดินวันนี้ ${totalNow.toLocaleString()} ก้าวเรียบร้อยค่ะ`;
+        isAlert = false;
+        render();
         const r = await call('syncSteps', { person_id: targetId, steps: val, source: 'liff_manual' });
-        if (r.ok) { msg = `บันทึกก้าวเดินวันนี้ ${r.steps.toLocaleString()} ก้าวเรียบร้อยค่ะ`; isAlert = false; await load(); }
+        if (!r || !r.ok) { msg = (r && r.error) || 'บันทึกไม่สำเร็จ'; isAlert = true; render(); }
       };
       container.querySelectorAll('[data-qstep]').forEach(b => b.onclick = async () => {
         const val = parseInt(b.dataset.qstep, 10);
+        const totalNow = applyOptimisticSteps(val, false);
+        msg = `บันทึกก้าวเดินวันนี้ ${totalNow.toLocaleString()} ก้าวเรียบร้อยค่ะ`;
+        isAlert = false;
+        render();
         const r = await call('syncSteps', { person_id: targetId, steps: val, source: 'liff_quick' });
-        if (r.ok) { msg = `บันทึกก้าวเดินวันนี้ ${r.steps.toLocaleString()} ก้าวเรียบร้อยค่ะ`; isAlert = false; await load(); }
+        if (!r || !r.ok) { msg = (r && r.error) || 'บันทึกไม่สำเร็จ'; isAlert = true; render(); }
       });
       const tg = container.querySelector('#st-toggle-guide');
       if (tg) tg.onclick = () => { showAutoGuide = !showAutoGuide; render(); };
@@ -303,6 +393,35 @@ window.OnjaiViews.health = async function (container, ctx) {
       if (cpUrl) cpUrl.onclick = () => copyTxt((window.ONJAI_CONFIG && window.ONJAI_CONFIG.GAS_URL) || '', 'Webhook URL');
       const cpAj = container.querySelector('#cp-android-json');
       if (cpAj) cpAj.onclick = () => copyTxt(JSON.stringify({ action: 'syncSteps', sync_token: stepData.sync_token || '', steps: '{steps}', source: 'android_macrodroid' }), 'JSON สำหรับ MacroDroid');
+    } else if (tab === 'befast') {
+      container.querySelectorAll('[data-bf]').forEach(b => b.onclick = () => { bfAnswers[b.dataset.bf] = b.dataset.val; msg = ''; render(); });
+      container.querySelectorAll('[data-onset]').forEach(b => b.onclick = () => { bfOnset = b.dataset.onset; render(); });
+      const bfOk = container.querySelector('#hl-bf-ok');
+      if (bfOk) bfOk.onclick = async () => {
+        BF_ITEMS.forEach(it => { bfAnswers[it.key] = 'ok'; });
+        logs.push({ person_id: targetId, datetime: nowLocalStr(), type: 'befast', value: 'ปกติ 0/5', value2: '', status: 'ปกติ' });
+        msg = 'บันทึกผล BEFAST วันนี้แล้ว: ปกติครบทั้ง 5 ข้อ (0/5)';
+        isAlert = false;
+        render();
+        const r = await call('saveBefast', { person_id: targetId, symptoms: [], onset: '' });
+        if (!r || !r.ok) { msg = (r && r.error) || 'บันทึกไม่สำเร็จ'; isAlert = true; render(); }
+      };
+      const bfAlert = container.querySelector('#hl-bf-alert');
+      if (bfAlert) bfAlert.onclick = async () => {
+        const syms = BF_ITEMS.filter(it => bfAnswers[it.key] === 'yes').map(it => it.key);
+        bfAlert.disabled = true; bfAlert.textContent = 'กำลังแจ้งด่วน...';
+        const r = await call('saveBefast', { person_id: targetId, symptoms: syms, onset: bfOnset });
+        if (r && r.ok) {
+          logs.push({ person_id: targetId, datetime: r.datetime, type: 'befast', value: r.value, value2: bfOnset, status: 'วิกฤต' });
+          msg = 'ส่งแจ้งเตือนฉุกเฉิน BEFAST ถึง อสม./ผู้ดูแลแล้ว (' + (r.notified || 0) + ' รายการ) กรุณาโทร 1669 ทันที';
+        } else {
+          msg = (r && r.error) || 'แจ้งเตือนไม่สำเร็จ กรุณาโทร 1669 ทันที';
+        }
+        isAlert = true;
+        render();
+      };
+      const bfCall = container.querySelector('#hl-bf-call');
+      if (bfCall) bfCall.onclick = () => openLineCall(callUrl);
     } else {
       const saveBtn = container.querySelector('#hl-save');
       if (saveBtn) saveBtn.onclick = async () => {
@@ -310,11 +429,24 @@ window.OnjaiViews.health = async function (container, ctx) {
         const v2El = container.querySelector('#hl-v2');
         const v2 = v2El ? v2El.value : '';
         if (!v1) { msg = 'กรุณากรอกค่าตัวเลขก่อนบันทึก'; isAlert = true; return render(); }
+        const n1 = Number(v1), n2 = v2 !== '' ? Number(v2) : '';
+        let st = 'ปกติ', alertText = '';
+        if (tab === 'bp') {
+          if (n1 >= 180 || (n2 !== '' && n2 >= 120)) { st = 'วิกฤต'; alertText = 'ความดันสูงวิกฤต (' + n1 + '/' + n2 + ' mmHg)'; }
+          else if (n1 >= 140 || (n2 !== '' && n2 >= 90)) { st = 'สูงกว่าเกณฑ์'; alertText = 'ความดันสูงกว่าเกณฑ์ (' + n1 + '/' + n2 + ' mmHg)'; }
+        }
+        const dt = nowLocalStr();
+        logs.push({ person_id: targetId, datetime: dt, type: tab, value: n1, value2: n2, status: st });
+        if (ctx.dailySummary) {
+          if (tab === 'bp') ctx.dailySummary.latest_bp = { value: n1, value2: n2, datetime: dt, status: st };
+          if (tab === 'weight') ctx.dailySummary.latest_weight = { value: n1, datetime: dt };
+          if (ctx.updateCachedSummary) ctx.updateCachedSummary(ctx.dailySummary);
+        }
+        isAlert = !!alertText;
+        msg = alertText ? `บันทึกแล้ว · ${alertText} (ระบบแจ้งผู้ดูแลแล้ว)` : `บันทึกเรียบร้อย · ผลอยู่ในเกณฑ์${st}`;
+        render();
         const r = await call('addHealthLog', { person_id: targetId, type: tab, value: v1, value2: v2 });
-        if (!r.ok) { msg = r.error; isAlert = true; return render(); }
-        isAlert = !!r.alertMsg;
-        msg = r.alertMsg ? `บันทึกแล้ว · ผล: ${r.alertMsg} (ระบบแจ้งผู้ดูแลแล้ว)` : `บันทึกแล้ว · ผลอยู่ในเกณฑ์${r.status}`;
-        await load();
+        if (!r || !r.ok) { msg = (r && r.error) || 'บันทึกไม่สำเร็จ'; isAlert = true; render(); }
       };
     }
   }
