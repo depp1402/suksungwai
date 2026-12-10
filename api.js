@@ -33,7 +33,8 @@
         cga_interval_days: '180',
         map_center_lat: '16.4419',
         map_center_lng: '102.8360',
-        flood_zone_geojson: '[[16.436,102.830],[16.440,102.842],[16.432,102.845],[16.429,102.833]]'
+        flood_zone_geojson: '[[16.436,102.830],[16.440,102.842],[16.432,102.845],[16.429,102.833]]',
+        line_call_url: 'https://lin.ee/u7qIa5U'
       },
       villages: ['หมู่ 1 บ้านเหนือ', 'หมู่ 2 บ้านกลาง', 'หมู่ 3 บ้านใต้', 'หมู่ 4 บ้านทุ่ง', 'หมู่ 5 บ้านดอน', 'หมู่ 6 บ้านคลอง'],
       persons: [
@@ -491,6 +492,10 @@
         medications: meds, med_logs_7d: medLogs7, dates_7d: dates7, med_pct_7d: medPct7,
         appointments: upcomingAppts(pid), learning_logs: learning, assessments, care_plans: carePlans, visits, sos_events: sosEvents, timeline
       };
+    }
+    if (action === 'sendCallInvite') {
+      const pid = String(payload.person_id || '').toUpperCase();
+      return { ok: true, sent: true, person_id: pid, call_url: db.settings.line_call_url || 'https://lin.ee/u7qIa5U' };
     }
     return { ok: false, error: 'unknown_action' };
   }

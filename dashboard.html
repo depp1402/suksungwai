@@ -24,7 +24,7 @@
   const modalRoot = document.getElementById('p360-root');
   let pin = sessionStorage.getItem('onjai_dash_pin') || (DEMO ? '123456' : '');
   let state = { data: null, vFilter: 'ทั้งหมด', gFilter: 'ทั้งหมด', onlyOverdue: false, q: '', err: '' };
-  let detailState = { open: false, loading: false, pid: '', data: null, err: '', tab: 'trends', metric: 'bp' };
+  let detailState = { open: false, loading: false, pid: '', data: null, err: '', tab: 'trends', metric: 'bp', callMsg: '', callErr: false, calling: false };
   let map = null, layerGroup = null, myLocLayer = null, lastElderPts = [];
 
   function renderLogin() {
@@ -91,7 +91,7 @@
 
   /* ==================== 360-DEGREE PATIENT DRILL-DOWN ==================== */
   async function openPerson360(pid) {
-    detailState = { open: true, loading: true, pid, data: null, err: '', tab: 'trends', metric: 'bp' };
+    detailState = { open: true, loading: true, pid, data: null, err: '', tab: 'trends', metric: 'bp', callMsg: '', callErr: false, calling: false };
     renderPersonModal();
     const res = await call('personDetail360', { pin, person_id: pid });
     detailState.loading = false;
@@ -319,6 +319,15 @@
         </div>
 
         <div class="p360-body">
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+            <button type="button" class="btn btn-pri btn-sm" id="p360-invite-call" ${detailState.calling ? 'disabled' : ''}>
+              ${icon('video', 16)} ${detailState.calling ? 'กำลังส่งคำเชิญ...' : 'เชิญคุย LINE ฟรี (เสียง/วิดีโอ)'}
+            </button>
+            ${p.phone ? `<a href="tel:${esc(p.phone)}" class="btn btn-carer btn-sm">${icon('phone', 16)} โทรเบอร์มือถือ (${esc(p.phone)})</a>` : ''}
+            <a href="https://chat.line.biz/" target="_blank" rel="noopener" class="btn btn-sec btn-sm">${icon('external', 15)} เปิดห้องรับสาย LINE Chat</a>
+          </div>
+          ${detailState.callMsg ? `<div class="${detailState.callErr ? 'card-alert' : 'ok-msg'}">${icon(detailState.callErr ? 'alert' : 'checkCircle', 18)} <span>${esc(detailState.callMsg)}</span></div>` : ''}
+
           <div class="p360-kpi-grid">
             <div class="p360-kpi">
               <div class="small">การกินยา 7 วัน</div>
@@ -358,6 +367,24 @@
     modalRoot.querySelectorAll('[data-m]').forEach(b => {
       b.onclick = () => { detailState.metric = b.dataset.m; renderPersonModal(); };
     });
+    const invBtn = modalRoot.querySelector('#p360-invite-call');
+    if (invBtn) {
+      invBtn.onclick = async () => {
+        detailState.calling = true;
+        detailState.callMsg = '';
+        renderPersonModal();
+        const r = await call('sendCallInvite', { pin, person_id: p.person_id });
+        detailState.calling = false;
+        if (r && r.ok) {
+          detailState.callErr = false;
+          detailState.callMsg = 'ส่งการ์ดเชิญโทร/วิดีโอคอลไปที่แชท LINE ของคุณ' + p.name + ' เรียบร้อยแล้ว เมื่อผู้สูงอายุแตะปุ่ม สายจะเข้ามาที่ LINE Official Account Chat ทันที';
+        } else {
+          detailState.callErr = true;
+          detailState.callMsg = (r && r.error) || 'ส่งคำเชิญไม่สำเร็จ';
+        }
+        renderPersonModal();
+      };
+    }
   }
 
   window.__openPerson360 = openPerson360;
