@@ -240,9 +240,10 @@
         else if (v1 >= 250) { status = 'สูงวิกฤต'; alertMsg = 'น้ำตาลสูงมาก (' + v1 + ' mg/dL)'; }
         else if (v1 >= 140) { status = 'สูงกว่าเกณฑ์'; }
       }
-      db.health_logs.push({ person_id: pid, datetime: nowStr(), type: payload.type, value: v1, value2: v2, status, recorded_by: me.code });
+      const t = nowStr();
+      db.health_logs.push({ person_id: pid, datetime: t, type: payload.type, value: v1, value2: v2, status, recorded_by: me.code });
       saveDB(db);
-      return { ok: true, status, alertMsg, notified: alertMsg ? 1 : 0 };
+      return { ok: true, status, alertMsg, notified: alertMsg ? 1 : 0, datetime: t };
     }
     if (action === 'submitCga') {
       const pid = payload.person_id;
@@ -372,14 +373,30 @@
     if (action === 'saveCheckin') {
       const pid = payload.person_id || me.code;
       const mood = payload.mood || 'สบายดี';
-      const status = mood === 'สบายดี' ? 'ปกติ' : (mood === 'ไม่ค่อยสบาย' ? 'เตือน' : 'ฉุกเฉิน');
+      const level = String(payload.level || ({ 'ดีมาก': 5, 'สบายดี': 4, 'เฉยๆ': 3, 'ไม่ค่อยสบาย': 2, 'อยากให้ช่วย': 1 }[mood] || 4));
+      const status = mood === 'ไม่ค่อยสบาย' ? 'เตือน' : (mood === 'อยากให้ช่วย' ? 'ฉุกเฉิน' : 'ปกติ');
       const t = nowStr();
-      db.health_logs.push({ person_id: pid, datetime: t, type: 'checkin', value: mood, value2: '', status, recorded_by: me.code });
+      db.health_logs.push({ person_id: pid, datetime: t, type: 'checkin', value: mood, value2: level, status, recorded_by: me.code });
       if (mood === 'อยากให้ช่วย') {
         db.sos_events.push({ sos_id: 'SOS-' + String(db.sos_events.length + 1).padStart(4, '0'), person_id: pid, datetime: t, action: 'hub_sos', lat: payload.lat || '', lng: payload.lng || '', notified: 1, resolved_by: '', outcome: '' });
       }
       saveDB(db);
-      return { ok: true, mood, status, datetime: t, notified: mood === 'สบายดี' ? 0 : 1 };
+      return { ok: true, mood, level, status, datetime: t, notified: (mood === 'ไม่ค่อยสบาย' || mood === 'อยากให้ช่วย') ? 1 : 0 };
+    }
+    if (action === 'saveBefast') {
+      const pid = payload.person_id || me.code;
+      const syms = Array.isArray(payload.symptoms) ? payload.symptoms : [];
+      const onset = payload.onset || '';
+      const t = nowStr();
+      const hasRisk = syms.length > 0;
+      const value = hasRisk ? ('พบอาการ ' + syms.length + '/5: ' + syms.join(', ')) : 'ปกติ 0/5';
+      const status = hasRisk ? 'วิกฤต' : 'ปกติ';
+      db.health_logs.push({ person_id: pid, datetime: t, type: 'befast', value, value2: onset, status, recorded_by: me.code });
+      if (hasRisk) {
+        db.sos_events.push({ sos_id: 'SOS-' + String(db.sos_events.length + 1).padStart(4, '0'), person_id: pid, datetime: t, action: 'befast_alert', lat: payload.lat || '', lng: payload.lng || '', notified: 1, resolved_by: '', outcome: value });
+      }
+      saveDB(db);
+      return { ok: true, status, value, onset, datetime: t, notified: hasRisk ? 1 : 0 };
     }
     if (action === 'updateProfile') {
       const pid = payload.person_id || me.code;
@@ -478,9 +495,9 @@
       const sosEvents = (db.sos_events || []).filter(s => s.person_id === pid).slice().reverse();
       const timeline = [];
       hLogs.forEach(l => {
-        const tag = l.type === 'checkin' ? 'เช็กอิน' : l.type === 'bp' ? 'ความดัน' : l.type === 'sugar' ? 'น้ำตาล' : 'น้ำหนัก';
-        const tone = l.status && l.status !== 'ปกติ' ? 'gold' : 'teal';
-        const text = l.type === 'bp' ? `ความดัน ${l.value}/${l.value2} mmHg (${l.status})` : l.type === 'sugar' ? `น้ำตาล ${l.value} mg/dL (${l.status})` : l.type === 'weight' ? `น้ำหนัก ${l.value} กก.` : `เช็กอิน: ${l.value}`;
+        const tag = l.type === 'checkin' ? 'เช็กอิน' : l.type === 'bp' ? 'ความดัน' : l.type === 'befast' ? 'BEFAST' : l.type === 'sugar' ? 'น้ำตาล' : 'น้ำหนัก';
+        const tone = l.type === 'befast' ? (l.status === 'วิกฤต' ? 'red' : 'teal') : (l.status && l.status !== 'ปกติ' ? 'gold' : 'teal');
+        const text = l.type === 'bp' ? `ความดัน ${l.value}/${l.value2} mmHg (${l.status})` : l.type === 'befast' ? `เช็กอาการ BEFAST: ${l.value}${l.value2 ? ' · ' + l.value2 : ''}` : l.type === 'weight' ? `น้ำหนัก ${l.value} กก.` : `เช็กอิน: ${l.value}`;
         timeline.push({ dt: l.datetime, tag, tone, text });
       });
       learning.forEach(ll => timeline.push({ dt: ll.datetime, tag: 'คลังความรู้', tone: ll.status === 'need_help' ? 'gold' : 'teal', text: (ll.status === 'need_help' ? 'ขอคำอธิบายเพิ่ม: ' : 'ดูคลิป: ') + ll.title }));
@@ -581,22 +598,40 @@
   }
 
   function faceIcon(type, size) {
-    const s = size || 44;
-    if (type === 'ok') {
+    const s = size || 40;
+    const k = String(type);
+    if (k === '5' || k === 'great') {
       return `<svg width="${s}" height="${s}" viewBox="0 0 48 48" aria-hidden="true">
-        <circle cx="24" cy="24" r="21" fill="#DCFCE7" stroke="#0F766E" stroke-width="2.6"/>
-        <circle cx="15" cy="26.5" r="3.2" fill="#86EFAC" opacity="0.8"/>
-        <circle cx="33" cy="26.5" r="3.2" fill="#86EFAC" opacity="0.8"/>
-        <circle cx="17" cy="19.5" r="2.7" fill="#0B5D51"/>
-        <circle cx="31" cy="19.5" r="2.7" fill="#0B5D51"/>
-        <circle cx="17.8" cy="18.6" r="0.85" fill="#FFFFFF"/>
-        <circle cx="31.8" cy="18.6" r="0.85" fill="#FFFFFF"/>
-        <path d="M13.5 14.5 Q17 12.5 20.2 14.3" fill="none" stroke="#0B5D51" stroke-width="2" stroke-linecap="round"/>
-        <path d="M27.8 14.3 Q31 12.5 34.5 14.5" fill="none" stroke="#0B5D51" stroke-width="2" stroke-linecap="round"/>
-        <path d="M15.5 28 Q24 36.5 32.5 28" fill="none" stroke="#0B5D51" stroke-width="2.8" stroke-linecap="round"/>
+        <circle cx="24" cy="24" r="21" fill="#DCFCE7" stroke="#0B5D51" stroke-width="2.6"/>
+        <circle cx="13.5" cy="26.5" r="3.4" fill="#86EFAC"/>
+        <circle cx="34.5" cy="26.5" r="3.4" fill="#86EFAC"/>
+        <path d="M13.5 19.5 Q17 15 20.5 19.5" fill="none" stroke="#0B5D51" stroke-width="2.8" stroke-linecap="round"/>
+        <path d="M27.5 19.5 Q31 15 34.5 19.5" fill="none" stroke="#0B5D51" stroke-width="2.8" stroke-linecap="round"/>
+        <path d="M14.5 26.5 Q24 38 33.5 26.5 Z" fill="#0B5D51"/>
+        <path d="M18.5 31.8 Q24 35.5 29.5 31.8" fill="none" stroke="#86EFAC" stroke-width="1.8" stroke-linecap="round"/>
       </svg>`;
     }
-    if (type === 'unwell') {
+    if (k === '4' || k === 'ok') {
+      return `<svg width="${s}" height="${s}" viewBox="0 0 48 48" aria-hidden="true">
+        <circle cx="24" cy="24" r="21" fill="#ECFDF5" stroke="#16A34A" stroke-width="2.6"/>
+        <circle cx="15" cy="26.5" r="2.8" fill="#BBF7D0"/>
+        <circle cx="33" cy="26.5" r="2.8" fill="#BBF7D0"/>
+        <circle cx="17" cy="19.5" r="2.7" fill="#166534"/>
+        <circle cx="31" cy="19.5" r="2.7" fill="#166534"/>
+        <circle cx="17.8" cy="18.6" r="0.85" fill="#FFFFFF"/>
+        <circle cx="31.8" cy="18.6" r="0.85" fill="#FFFFFF"/>
+        <path d="M16 28 Q24 34.5 32 28" fill="none" stroke="#166534" stroke-width="2.7" stroke-linecap="round"/>
+      </svg>`;
+    }
+    if (k === '3' || k === 'neutral') {
+      return `<svg width="${s}" height="${s}" viewBox="0 0 48 48" aria-hidden="true">
+        <circle cx="24" cy="24" r="21" fill="#F1F5F9" stroke="#64748B" stroke-width="2.6"/>
+        <circle cx="17" cy="20" r="2.6" fill="#334155"/>
+        <circle cx="31" cy="20" r="2.6" fill="#334155"/>
+        <line x1="16.5" y1="30.5" x2="31.5" y2="30.5" stroke="#334155" stroke-width="2.7" stroke-linecap="round"/>
+      </svg>`;
+    }
+    if (k === '2' || k === 'unwell') {
       return `<svg width="${s}" height="${s}" viewBox="0 0 48 48" aria-hidden="true">
         <circle cx="24" cy="24" r="21" fill="#FEF3C7" stroke="#D97706" stroke-width="2.6"/>
         <path d="M13 16.5 L20 14.2" fill="none" stroke="#92400E" stroke-width="2.2" stroke-linecap="round"/>
@@ -620,6 +655,70 @@
     </svg>`;
   }
 
+  function befastIcon(key, size) {
+    const s = size || 46;
+    if (key === 'B') {
+      return `<svg width="${s}" height="${s}" viewBox="0 0 56 56" aria-hidden="true">
+        <rect x="2" y="2" width="52" height="52" rx="14" fill="#E6F4F1" stroke="#B7DFD6" stroke-width="2"/>
+        <path d="M16 12 Q28 6 40 12" fill="none" stroke="#D97706" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M19 16 Q28 11 37 16" fill="none" stroke="#D97706" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="3,2"/>
+        <circle cx="29" cy="20" r="4.5" fill="#0B5D51"/>
+        <path d="M28 26 L23 38 L16 47 M23 38 L32 47 M17 31 L27 28 L37 32" fill="none" stroke="#0B5D51" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`;
+    }
+    if (key === 'E') {
+      return `<svg width="${s}" height="${s}" viewBox="0 0 56 56" aria-hidden="true">
+        <rect x="2" y="2" width="52" height="52" rx="14" fill="#E6F4F1" stroke="#B7DFD6" stroke-width="2"/>
+        <path d="M9 28 Q28 14 47 28 Q28 42 9 28 Z" fill="#FFFFFF" stroke="#0B5D51" stroke-width="2.6"/>
+        <circle cx="26" cy="28" r="6.5" fill="#0B5D51"/>
+        <circle cx="31" cy="28" r="6.5" fill="none" stroke="#D97706" stroke-width="2" stroke-dasharray="3,2"/>
+        <circle cx="24.5" cy="26" r="1.8" fill="#FFFFFF"/>
+      </svg>`;
+    }
+    if (key === 'F') {
+      return `<svg width="${s}" height="${s}" viewBox="0 0 56 56" aria-hidden="true">
+        <rect x="2" y="2" width="52" height="52" rx="14" fill="#FEF3C7" stroke="#FCD34D" stroke-width="2"/>
+        <circle cx="28" cy="28" r="18" fill="#FFFFFF" stroke="#92400E" stroke-width="2.4"/>
+        <line x1="28" y1="8" x2="28" y2="48" stroke="#D97706" stroke-width="1.4" stroke-dasharray="3,3"/>
+        <circle cx="21" cy="23" r="2.6" fill="#0B5D51"/>
+        <circle cx="35" cy="25.5" r="2.6" fill="#B42318"/>
+        <path d="M19 32 Q25 34 28 32" fill="none" stroke="#0B5D51" stroke-width="2.8" stroke-linecap="round"/>
+        <path d="M28 32 Q33 34 36.5 39" fill="none" stroke="#B42318" stroke-width="3" stroke-linecap="round"/>
+      </svg>`;
+    }
+    if (key === 'A') {
+      return `<svg width="${s}" height="${s}" viewBox="0 0 56 56" aria-hidden="true">
+        <rect x="2" y="2" width="52" height="52" rx="14" fill="#FEF2F2" stroke="#FECACA" stroke-width="2"/>
+        <circle cx="28" cy="14" r="5.5" fill="#132A27"/>
+        <path d="M21 23 C21 21 23 20 28 20 C33 20 35 21 35 23 L34 40 L22 40 Z" fill="#CBD5E1" stroke="#334155" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M21 23 L8 22" fill="none" stroke="#0F766E" stroke-width="4.5" stroke-linecap="round"/>
+        <circle cx="8" cy="22" r="2.4" fill="#0F766E"/>
+        <path d="M9 14 L12 17 L17 11" fill="none" stroke="#0F766E" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M35 23 L42 38" fill="none" stroke="#B42318" stroke-width="4.5" stroke-linecap="round"/>
+        <circle cx="42" cy="38" r="2.4" fill="#B42318"/>
+        <path d="M46 21 V33 M42.5 29.5 L46 33.5 L49.5 29.5" fill="none" stroke="#B42318" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M25 40 V49 M31 40 V49" fill="none" stroke="#334155" stroke-width="3.4" stroke-linecap="round"/>
+      </svg>`;
+    }
+    return `<svg width="${s}" height="${s}" viewBox="0 0 56 56" aria-hidden="true">
+      <rect x="2" y="2" width="52" height="52" rx="14" fill="#E6F4F1" stroke="#B7DFD6" stroke-width="2"/>
+      <path d="M12 16 h32 a5 5 0 0 1 5 5 v13 a5 5 0 0 1 -5 5 h-16 l-9 7 v-7 h-7 a5 5 0 0 1 -5 -5 v-13 a5 5 0 0 1 5 -5 z" fill="#FFFFFF" stroke="#0B5D51" stroke-width="2.4"/>
+      <path d="M17 25 Q21 22 25 25 T33 25 T41 25" fill="none" stroke="#B42318" stroke-width="2.6" stroke-linecap="round"/>
+      <line x1="17" y1="32" x2="31" y2="32" stroke="#0B5D51" stroke-width="2.4" stroke-linecap="round"/>
+    </svg>`;
+  }
+
+  function openLineCall(url) {
+    const target = url || 'https://lin.ee/u7qIa5U';
+    try {
+      if (window.__LIFF_READY && typeof liff !== 'undefined' && liff.isInClient && liff.isInClient()) {
+        liff.openWindow({ url: target, external: true });
+        return;
+      }
+    } catch (e) {}
+    window.open(target, '_blank', 'noopener');
+  }
+
   window.OnjaiAPI = {
     DEMO,
     call,
@@ -629,6 +728,8 @@
     adlBadge,
     icon,
     faceIcon,
+    befastIcon,
+    openLineCall,
     setDemoRole(role) {
       const db = loadDB();
       db.demoRole = role;

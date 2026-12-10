@@ -197,13 +197,12 @@
         <div class="row-between" style="flex-wrap:wrap;gap:8px">
           <h3>แนวโน้มข้อมูลสุขภาพรายวัน</h3>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
-            ${[['bp', 'ความดัน'], ['sugar', 'น้ำตาล'], ['steps', 'ก้าวเดิน'], ['weight', 'น้ำหนัก']].map(([k, lbl]) => `
+            ${[['bp', 'ความดัน'], ['steps', 'ก้าวเดิน'], ['weight', 'น้ำหนัก']].map(([k, lbl]) => `
               <button type="button" class="btn ${detailState.metric === k ? 'btn-pri' : 'btn-sec'} btn-sm" data-m="${k}">${lbl}</button>
             `).join('')}
           </div>
         </div>
         ${detailState.metric === 'bp' ? buildLineSvg(bpLogs, 'mmHg', 140, 'ความดันโลหิต') :
-          detailState.metric === 'sugar' ? buildLineSvg(sgLogs, 'mg/dL', 140, 'ค่าน้ำตาล') :
           detailState.metric === 'weight' ? buildLineSvg(wtLogs, 'กก.', null, 'น้ำหนักตัว') :
           buildStepBarsSvg(stepList, d.step_goal)}
       </div>`;
