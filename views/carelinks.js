@@ -68,11 +68,14 @@ window.OnjaiViews.carelinks = function (container, ctx) {
               </div>`).join('') : '<p class="small">ยังไม่เคยเปิดดูสื่อความรู้</p>'}
             </div>` : ''}
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px">
+              <button type="button" class="btn btn-pri btn-sm" data-call-invite="${esc(p.person_id)}" data-pname="${esc(p.name)}">${icon('video', 16)} เชิญคุย LINE (เสียง/วิดีโอ)</button>
+              ${p.phone ? `<a href="tel:${esc(p.phone)}" class="btn btn-sec btn-sm">${icon('phone', 16)} โทร ${esc(p.phone)}</a>`
+                        : `<button type="button" class="btn btn-sec btn-sm" data-go="health" data-pid="${esc(p.person_id)}">${icon('activity', 16)} สมุดสุขภาพ</button>`}
               <button type="button" class="btn btn-carer btn-sm" data-go="cga" data-pid="${esc(p.person_id)}">${icon('clipboard', 16)} ประเมิน CGA</button>
               <button type="button" class="btn btn-sec btn-sm" data-go="careplan" data-pid="${esc(p.person_id)}">${icon('home', 16)} แผนดูแล/เยี่ยมบ้าน</button>
               <button type="button" class="btn btn-sec btn-sm" data-log="${esc(p.person_id)}">${icon('video', 16)} ประวัติการเรียน</button>
               ${mapLink ? `<a href="${mapLink}" target="_blank" rel="noopener" class="btn btn-sec btn-sm">${icon('map', 16)} นำทางไปบ้าน</a>`
-                        : `<button type="button" class="btn btn-sec btn-sm" data-go="health" data-pid="${esc(p.person_id)}">${icon('activity', 16)} สมุดสุขภาพ</button>`}
+                        : `<button type="button" class="btn btn-sec btn-sm" data-go="meds" data-pid="${esc(p.person_id)}">${icon('pill', 16)} ยาและนัดหมอ</button>`}
             </div>
           </div>`;
         }).join('') : '<div class="card"><p class="sub">ยังไม่มีผู้สูงอายุในความดูแล กรอกรหัส UJ-xxxx ด้านบนเพื่อเชื่อมต่อได้เลยค่ะ</p></div>'}
@@ -95,6 +98,22 @@ window.OnjaiViews.carelinks = function (container, ctx) {
     });
     container.querySelectorAll('[data-log]').forEach(b => {
       b.onclick = () => openLearningDetail(b.dataset.log);
+    });
+    container.querySelectorAll('[data-call-invite]').forEach(b => {
+      b.onclick = async () => {
+        const pid = b.dataset.callInvite, pname = b.dataset.pname || pid;
+        b.disabled = true;
+        const r = await call('sendCallInvite', { person_id: pid });
+        if (r && r.ok) {
+          isErr = false;
+          msg = `ส่งการ์ดเชิญโทร/วิดีโอคอล (LINE Call) ไปที่แชทของคุณ${pname} แล้วค่ะ`;
+        } else {
+          isErr = true;
+          msg = (r && r.error) || 'ส่งคำเชิญไม่สำเร็จ';
+        }
+        render();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      };
     });
     const clClose = container.querySelector('#cl-close-log');
     if (clClose) clClose.onclick = () => { detailPid = ''; render(); };

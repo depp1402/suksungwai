@@ -92,6 +92,7 @@ window.OnjaiViews.hub = async function (container, ctx) {
     const totalVideos = (ctx.config && ctx.config.contents && ctx.config.contents.length) || 60;
     const row = (ctx.me && ctx.me.row) || (ctx.elders && ctx.elders[0]) || {};
     const emName = row.em_name || 'ผู้ดูแลและ อสม. ประจำหมู่บ้าน';
+    const callUrl = (ctx.config && ctx.config.settings && ctx.config.settings.line_call_url) || 'https://lin.ee/u7qIa5U';
 
     const apptBadge = ap
       ? (ap.days_left === 0 ? 'วันนี้!' : ap.days_left === 1 ? 'พรุ่งนี้' : 'อีก ' + ap.days_left + ' วัน')
@@ -185,10 +186,16 @@ window.OnjaiViews.hub = async function (container, ctx) {
         </div>
       </div>
 
-      <button type="button" class="sos-bar" id="hub-open-sos">
-        ${icon('phone', 18)}
-        <span>ขอความช่วยเหลือฉุกเฉิน (แจ้ง อสม./ลูกหลาน)</span>
-      </button>
+      <div class="stack-sm">
+        <a href="${esc(callUrl)}" target="_blank" rel="noopener" class="btn btn-pri btn-full">
+          ${icon('video', 18)}
+          <span>โทร / วิดีโอคอลหาพยาบาลฟรี (LINE Call)</span>
+        </a>
+        <button type="button" class="sos-bar" id="hub-open-sos">
+          ${icon('phone', 18)}
+          <span>ขอความช่วยเหลือฉุกเฉิน (แจ้ง อสม./ลูกหลาน)</span>
+        </button>
+      </div>
     </div>
 
     ${showSosModal ? `<div class="sos-modal-backdrop" id="sos-backdrop">
@@ -196,8 +203,9 @@ window.OnjaiViews.hub = async function (container, ctx) {
         <div style="display:flex;align-items:center;gap:8px;color:var(--red);font-family:'Prompt',sans-serif;font-size:19px;font-weight:600">
           ${icon('alert', 22)} <span>ยืนยันการขอความช่วยเหลือ</span>
         </div>
-        <p class="sub">ระบบจะส่งข้อความแจ้งเตือน อสม. และผู้ติดต่อฉุกเฉิน (<b>${esc(emName)}</b>) ทันที</p>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:4px">
+        <p class="sub">ระบบจะส่งข้อความแจ้งเตือน อสม. และผู้ติดต่อฉุกเฉิน (<b>${esc(emName)}</b>) ทันที หรือเลือกโทร/วิดีโอคอลหาพยาบาลฟรีผ่าน LINE</p>
+        <a href="${esc(callUrl)}" target="_blank" rel="noopener" class="btn btn-pri btn-full">${icon('video', 18)} โทร / วิดีโอคอลหาพยาบาลฟรี</a>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:2px">
           <button type="button" class="btn btn-sec" id="sos-cancel">ยกเลิก</button>
           <button type="button" class="btn btn-red" id="sos-confirm">แจ้งช่วยด่วน</button>
         </div>
