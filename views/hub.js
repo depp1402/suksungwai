@@ -1,6 +1,7 @@
 /**
  * หน้าหลักศูนย์รวมผู้สูงอายุ ("วันนี้สบายดีไหม" · Unified Elder Care Hub)
- * เช็กอิน 5 ระดับ + ตัวช่วยไกด์รายวัน + บันทึกเร็ว 5 ด้าน (ความดัน · BEFAST · จิตใจ ONS4 · น้ำหนัก · ก้าวเดิน) + การ์ดสรุป 2x2 + LINE Call & SOS
+ * 1) เช็กอิน 5 ระดับ  2) ประเมินสุขภาวะทางใจรายวัน ONS4 (แบบ A) → บันทึกแล้วพาไปหน้าสุขภาพอัตโนมัติ
+ * 3) บันทึกเร็ว 4 ด้านร่างกาย (ความดัน · BEFAST · น้ำหนัก · ก้าวเดิน)  4) การ์ดสรุป 2x2 + LINE Call & SOS
  */
 window.OnjaiViews = window.OnjaiViews || {};
 window.OnjaiViews.hub = async function (container, ctx) {
@@ -18,7 +19,6 @@ window.OnjaiViews.hub = async function (container, ctx) {
   const QUICK_TABS = [
     { id: 'bp', label: 'ความดัน', full: 'วัดความดันโลหิต', cls: '' },
     { id: 'befast', label: 'BEFAST', full: 'เช็กอาการ BEFAST', cls: 'befast-pill' },
-    { id: 'ons4', label: 'จิตใจ', full: 'ประเมินจิตใจ (4 ข้อ)', cls: 'ons4-pill' },
     { id: 'weight', label: 'น้ำหนัก', full: 'ชั่งน้ำหนักตัว', cls: '' },
     { id: 'steps', label: 'ก้าวเดิน', full: 'บันทึกก้าวเดิน', cls: '' }
   ];
@@ -59,13 +59,13 @@ window.OnjaiViews.hub = async function (container, ctx) {
   ];
 
   let summary = null;
-  let explicitSub = ['bp', 'befast', 'ons4', 'weight', 'steps'].indexOf(ctx.params.sub) >= 0 ? ctx.params.sub : '';
+  let explicitSub = ['bp', 'befast', 'weight', 'steps'].indexOf(ctx.params.sub) >= 0 ? ctx.params.sub : '';
   let quickType = explicitSub || 'bp';
   let bfAnswers = {};
   let bfOnset = 'เพิ่งเป็นเมื่อสักครู่';
   let ons4Idx = 0;
   let ons4Vals = { life_sat: null, worthwhile: null, happy: null, anxiety: null };
-  let ons4Editing = false;
+  let ons4Editing = ctx.params.sub === 'ons4';
   let autoTimer = null;
   let msg = '';
   let isAlert = false;
@@ -90,9 +90,9 @@ window.OnjaiViews.hub = async function (container, ctx) {
     return {
       bp: !!(s.latest_bp && String(s.latest_bp.datetime || '').slice(0, 10) === today),
       befast: !!(s.today_befast && String(s.today_befast.datetime || '').slice(0, 10) === today),
-      ons4: !!(s.today_ons4 && String(s.today_ons4.datetime || '').slice(0, 10) === today),
       weight: !!(s.latest_weight && String(s.latest_weight.datetime || '').slice(0, 10) === today),
-      steps: !!(s.steps && Number(s.steps.today_steps || 0) > 0)
+      steps: !!(s.steps && Number(s.steps.today_steps || 0) > 0),
+      ons4: !!(s.today_ons4 && String(s.today_ons4.datetime || '').slice(0, 10) === today)
     };
   }
 
@@ -123,7 +123,7 @@ window.OnjaiViews.hub = async function (container, ctx) {
         render();
       }, 1100);
     } else if (!nextTab && !alertFlag) {
-      msg = baseMsg + ' · วันนี้บันทึกครบทั้ง 5 ด้านแล้วค่ะ เก่งมากเลย!';
+      msg = baseMsg + ' · วันนี้บันทึกสุขภาพครบทุกด้านแล้วค่ะ เก่งมากเลย!';
       render();
     } else {
       msg = baseMsg;
@@ -155,10 +155,23 @@ window.OnjaiViews.hub = async function (container, ctx) {
     return n <= 3 ? 'tone-good' : n <= 6 ? 'tone-mid' : 'tone-bad';
   }
 
+  function hydrateOns4FromSummary() {
+    if (ons4Editing && summary && summary.today_ons4 && summary.today_ons4.scores) {
+      const sc = summary.today_ons4.scores;
+      ons4Vals = {
+        life_sat: sc.life_sat !== undefined && sc.life_sat !== '' ? sc.life_sat : null,
+        worthwhile: sc.worthwhile !== undefined && sc.worthwhile !== '' ? sc.worthwhile : null,
+        happy: sc.happy !== undefined && sc.happy !== '' ? sc.happy : null,
+        anxiety: sc.anxiety !== undefined && sc.anxiety !== '' ? sc.anxiety : null
+      };
+    }
+  }
+
   async function load() {
     if (ctx.dailySummary && ctx.dailySummary.ok && (!targetId || ctx.dailySummary.person_id === targetId)) {
       summary = ctx.dailySummary;
       if (summary.carers) ctx.carers = summary.carers;
+      hydrateOns4FromSummary();
       if (!explicitSub) {
         const firstPending = findNextPending('');
         quickType = firstPending ? firstPending.id : 'bp';
@@ -175,11 +188,95 @@ window.OnjaiViews.hub = async function (container, ctx) {
     summary = res;
     if (ctx.updateCachedSummary) ctx.updateCachedSummary(res);
     if (res.carers) ctx.carers = res.carers;
+    hydrateOns4FromSummary();
     if (!explicitSub) {
       const firstPending = findNextPending('');
       quickType = firstPending ? firstPending.id : 'bp';
     }
     render();
+  }
+
+  function renderOns4Card() {
+    const saved = summary.today_ons4;
+    const isDoneToday = !!(saved && saved.scores && String(saved.datetime || '').slice(0, 10) === todayYmdLocal());
+
+    if (isDoneToday && !ons4Editing) {
+      const sc = saved.scores;
+      const needFollow = saved.status === 'ควรติดตาม';
+      const nextPhys = findNextPending('');
+      return `<div class="card stack-sm" style="border-left:4px solid #6D28D9">
+        <div class="row-between" style="gap:8px;flex-wrap:wrap">
+          <h3 style="display:flex;align-items:center;gap:6px;color:#4C1D95">${icon('heart', 19)} ประเมินสุขภาวะทางใจวันนี้</h3>
+          <span class="badge ${needFollow ? 'badge-gold' : 'badge-ok'}">${needFollow ? 'บันทึกแล้ว · อสม. ร่วมดูแล' : 'ประเมินแล้ววันนี้'}</span>
+        </div>
+        <div class="ons4-sum-grid">
+          ${ONS4_QS.map(q => {
+            const v = sc[q.key];
+            const has = v !== null && v !== undefined && v !== '';
+            const info = ons4Interpret(has ? Number(v) : null, q.reverse);
+            return `<div class="ons4-sum-tile ${has && info.warn ? 'warn' : ''}">
+              <div class="small">${q.num}. ${esc(q.short)}</div>
+              <div style="font-family:'Prompt',sans-serif;font-size:19px;font-weight:700;color:${has && info.warn ? 'var(--red)' : 'var(--teal-d)'}">${has ? esc(v) + ' / 10' : 'เว้นคำตอบ'}</div>
+            </div>`;
+          }).join('')}
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <button type="button" class="btn btn-sec btn-sm" id="ons4-redo">แก้ไขคะแนนจิตใจ</button>
+          <button type="button" class="btn btn-pri btn-sm" id="ons4-go-health">${nextPhys ? 'บันทึก' + esc(nextPhys.label) + 'ต่อ &rarr;' : 'ดูสมุดสุขภาพ &rarr;'}</button>
+        </div>
+      </div>`;
+    }
+
+    const q = ONS4_QS[ons4Idx];
+    const val = ons4Vals[q.key];
+    const has = val !== null && val !== undefined;
+    const fb = ons4Interpret(has ? val : null, q.reverse);
+
+    return `<div class="card stack-sm" style="border-left:4px solid #6D28D9">
+      <div class="row-between" style="gap:8px">
+        <h3 style="display:flex;align-items:center;gap:6px;color:#4C1D95">${icon('heart', 19)} ประเมินสุขภาวะทางใจ (4 ข้อ)</h3>
+        <span class="badge" style="background:#F3E8FF;color:#6D28D9">ข้อ ${ons4Idx + 1} / 4</span>
+      </div>
+      <div class="ons4-instr">
+        <b>คำชี้แจง (ONS4):</b> โปรดนึกถึง <b>“เมื่อวานทั้งวัน”</b> ให้คะแนน 0–10 ไม่มีถูกหรือผิด หากไม่สะดวกสามารถข้ามได้ · ทำครบแล้วจะพาไปบันทึกสุขภาพต่อให้อัตโนมัติค่ะ
+      </div>
+      <div class="ons4-step-row">
+        <div class="ons4-step-bars">
+          ${ONS4_QS.map((_, i) => `<div class="ons4-sbar ${i < ons4Idx ? 'done' : i === ons4Idx ? 'curr' : ''}"></div>`).join('')}
+        </div>
+      </div>
+      <div>
+        <span class="ons4-domain ${q.reverse ? 'rev' : ''}">${esc(q.domain)}</span>
+      </div>
+      <div class="ons4-q">${esc(q.q)}</div>
+      <div class="ons4-anchors">
+        <span>${esc(q.minLabel)}</span>
+        <span style="text-align:right">${esc(q.maxLabel)}</span>
+      </div>
+      <div class="ons4-fb ${has ? (fb.warn ? 'warn' : 'filled') : ''}">
+        <div style="flex-shrink:0">${faceIcon(fb.lvl, 40)}</div>
+        <div>
+          <div style="font-family:'Prompt',sans-serif;font-size:19px;font-weight:700;color:${has ? (fb.warn ? 'var(--red)' : 'var(--teal-d)') : 'var(--mute)'}">
+            ${has ? val + ' / 10 คะแนน' : 'แตะเลือกตัวเลขด้านล่าง'}
+          </div>
+          <div class="small">${esc(fb.text)}</div>
+        </div>
+      </div>
+      <div class="ons4-grid-r1">
+        ${[0, 1, 2, 3, 4, 5].map(n => `<button type="button" class="ons4-num ${ons4Tone(n, q.reverse)} ${has && val === n ? 'selected' + (fb.warn ? ' sel-warn' : '') : ''}" data-ons4-num="${n}">${n}</button>`).join('')}
+      </div>
+      <div class="ons4-grid-r2">
+        ${[6, 7, 8, 9, 10].map(n => `<button type="button" class="ons4-num ${ons4Tone(n, q.reverse)} ${has && val === n ? 'selected' + (fb.warn ? ' sel-warn' : '') : ''}" data-ons4-num="${n}">${n}</button>`).join('')}
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1.5fr;gap:8px;margin-top:4px">
+        <button type="button" class="btn btn-sec" id="ons4-prev" ${ons4Idx === 0 ? 'disabled style="opacity:0.45"' : ''}>ย้อนกลับ</button>
+        <button type="button" class="btn btn-pri" id="ons4-next">${ons4Idx === 3 ? icon('checkCircle', 17) + ' บันทึกและไปหน้าสุขภาพ' : 'ข้อถัดไป &rarr;'}</button>
+      </div>
+      <div class="row-between" style="gap:8px">
+        <button type="button" class="ons4-skip" id="ons4-skip" style="width:auto">${ons4Idx === 3 ? 'ข้ามข้อนี้และบันทึกที่ตอบไว้' : 'ข้ามข้อนี้ (ไม่ประสงค์ตอบ)'}</button>
+        ${isDoneToday ? '<button type="button" class="ons4-skip" id="ons4-cancel-edit" style="width:auto">ยกเลิกแก้ไข</button>' : ''}
+      </div>
+    </div>`;
   }
 
   function renderBefastPanel(callUrl) {
@@ -232,79 +329,6 @@ window.OnjaiViews.hub = async function (container, ctx) {
     </div>`;
   }
 
-  function renderOns4Panel() {
-    const saved = summary.today_ons4;
-    if (saved && saved.scores && !ons4Editing) {
-      const sc = saved.scores;
-      const needFollow = saved.status === 'ควรติดตาม';
-      return `<div class="stack-sm">
-        <div class="row-between">
-          <b style="color:var(--teal-d);font-size:16px">บันทึกสุขภาวะทางใจวันนี้แล้ว</b>
-          <span class="badge ${needFollow ? 'badge-gold' : 'badge-ok'}">${needFollow ? 'อสม. ร่วมดูแล' : 'บันทึกแล้ว'}</span>
-        </div>
-        <div class="small">แบบประเมินสุขภาวะส่วนบุคคล 4 ด้าน (ONS4 · ไม่มีคะแนนรวม)</div>
-        <div class="ons4-sum-grid">
-          ${ONS4_QS.map(q => {
-            const v = sc[q.key];
-            const has = v !== null && v !== undefined && v !== '';
-            const info = ons4Interpret(has ? Number(v) : null, q.reverse);
-            return `<div class="ons4-sum-tile ${has && info.warn ? 'warn' : ''}">
-              <div class="small">${q.num}. ${esc(q.short)}</div>
-              <div style="font-family:'Prompt',sans-serif;font-size:20px;font-weight:700;color:${has && info.warn ? 'var(--red)' : 'var(--teal-d)'}">${has ? esc(v) + ' / 10' : 'เว้นคำตอบ'}</div>
-              <div class="small">${has ? esc(info.text) : 'ไม่ได้ระบุ'}</div>
-            </div>`;
-          }).join('')}
-        </div>
-        <button type="button" class="btn btn-sec btn-full btn-sm" id="ons4-redo">แก้ไขคะแนนสุขภาวะทางใจวันนี้</button>
-      </div>`;
-    }
-
-    const q = ONS4_QS[ons4Idx];
-    const val = ons4Vals[q.key];
-    const has = val !== null && val !== undefined;
-    const fb = ons4Interpret(has ? val : null, q.reverse);
-
-    return `<div class="stack-sm">
-      <div class="ons4-instr">
-        <b>คำชี้แจง (ONS4):</b> โปรดนึกถึง <b>“เมื่อวานทั้งวัน”</b> แม้เป็นวันที่ต่างจากวันปกติ ให้คะแนน 0–10 ไม่มีถูกหรือผิด หากไม่สะดวกตอบสามารถเว้นคำตอบได้
-      </div>
-      <div class="ons4-step-row">
-        <div class="ons4-step-bars">
-          ${ONS4_QS.map((_, i) => `<div class="ons4-sbar ${i < ons4Idx ? 'done' : i === ons4Idx ? 'curr' : ''}"></div>`).join('')}
-        </div>
-        <span class="small" style="font-weight:700;color:#6D28D9">ข้อ ${ons4Idx + 1} / 4</span>
-      </div>
-      <div>
-        <span class="ons4-domain ${q.reverse ? 'rev' : ''}">${esc(q.domain)}</span>
-      </div>
-      <div class="ons4-q">${esc(q.q)}</div>
-      <div class="ons4-anchors">
-        <span>${esc(q.minLabel)}</span>
-        <span style="text-align:right">${esc(q.maxLabel)}</span>
-      </div>
-      <div class="ons4-fb ${has ? (fb.warn ? 'warn' : 'filled') : ''}">
-        <div style="flex-shrink:0">${faceIcon(fb.lvl, 40)}</div>
-        <div>
-          <div style="font-family:'Prompt',sans-serif;font-size:19px;font-weight:700;color:${has ? (fb.warn ? 'var(--red)' : 'var(--teal-d)') : 'var(--mute)'}">
-            ${has ? val + ' / 10 คะแนน' : 'แตะเลือกตัวเลขด้านล่าง'}
-          </div>
-          <div class="small">${esc(fb.text)}</div>
-        </div>
-      </div>
-      <div class="ons4-grid-r1">
-        ${[0, 1, 2, 3, 4, 5].map(n => `<button type="button" class="ons4-num ${ons4Tone(n, q.reverse)} ${has && val === n ? 'selected' + (fb.warn ? ' sel-warn' : '') : ''}" data-ons4-num="${n}">${n}</button>`).join('')}
-      </div>
-      <div class="ons4-grid-r2">
-        ${[6, 7, 8, 9, 10].map(n => `<button type="button" class="ons4-num ${ons4Tone(n, q.reverse)} ${has && val === n ? 'selected' + (fb.warn ? ' sel-warn' : '') : ''}" data-ons4-num="${n}">${n}</button>`).join('')}
-      </div>
-      <div style="display:grid;grid-template-columns:1fr 1.45fr;gap:8px;margin-top:4px">
-        <button type="button" class="btn btn-sec" id="ons4-prev" ${ons4Idx === 0 ? 'disabled style="opacity:0.45"' : ''}>ย้อนกลับ</button>
-        <button type="button" class="btn btn-pri" id="ons4-next">${ons4Idx === 3 ? icon('checkCircle', 17) + ' บันทึกครบ 4 ด้าน' : 'ข้อถัดไป &rarr;'}</button>
-      </div>
-      <button type="button" class="ons4-skip" id="ons4-skip">${ons4Idx === 3 ? 'ข้ามข้อนี้และบันทึกที่ตอบไว้' : 'ข้ามข้อนี้ (ไม่ประสงค์ตอบ)'}</button>
-    </div>`;
-  }
-
   function renderQuickForm(callUrl) {
     const bp = summary.latest_bp;
     const wt = summary.latest_weight;
@@ -312,7 +336,6 @@ window.OnjaiViews.hub = async function (container, ctx) {
     const pct = st.goal ? Math.min(100, Math.round((st.today_steps / st.goal) * 100)) : 0;
 
     if (quickType === 'befast') return renderBefastPanel(callUrl);
-    if (quickType === 'ons4') return renderOns4Panel();
 
     if (quickType === 'bp') {
       return `<div class="stack-sm">
@@ -394,31 +417,33 @@ window.OnjaiViews.hub = async function (container, ctx) {
         </div>
       </div>
 
+      ${renderOns4Card()}
+
       <div class="card stack-sm">
         <div class="row-between">
           <h3 style="display:flex;align-items:center;gap:6px">${icon('activity', 20)} ลงบันทึกสุขภาพและเช็กอาการ</h3>
-          <button type="button" id="hub-go-graph" class="small" style="color:var(--teal);font-weight:600;background:none;border:0;cursor:pointer;padding:4px 0">ดูกราฟทั้งหมด &rarr;</button>
+          <button type="button" id="hub-go-graph" class="small" style="color:var(--teal);font-weight:600;background:none;border:0;cursor:pointer;padding:4px 0">เปิดหน้าสุขภาพ &rarr;</button>
         </div>
 
         <div class="guide-bar">
           <div class="guide-top">
             <span style="font-family:'Prompt',sans-serif;font-size:13.5px;font-weight:600;color:var(--teal-d)">
-              ${doneCount === 5
-                ? 'เยี่ยมมาก! บันทึกครบทั้ง 5 ด้านสำหรับวันนี้แล้วค่ะ'
+              ${doneCount === 4
+                ? 'เยี่ยมมาก! บันทึกสุขภาพครบทั้ง 4 ด้านสำหรับวันนี้แล้วค่ะ'
                 : (doneCount === 0
-                  ? 'แนะนำเริ่มวันนี้: ' + esc(nextPending.full)
-                  : 'วันนี้บันทึกแล้ว ' + doneCount + '/5 ด้าน · ถัดไปแนะนำ: ' + esc(nextPending.full))}
+                  ? 'แนะนำถัดไป: ' + esc(nextPending.full)
+                  : 'บันทึกแล้ว ' + doneCount + '/4 ด้าน · ถัดไปแนะนำ: ' + esc(nextPending.full))}
             </span>
             ${nextPending && nextPending.id !== quickType
               ? `<button type="button" class="btn btn-pri btn-sm" id="guide-jump" style="min-height:30px;padding:0 10px;font-size:12.5px">ไปทำเลย</button>`
-              : `<span class="badge ${doneCount === 5 ? 'badge-ok' : 'badge-social'}">${doneCount}/5</span>`}
+              : `<span class="badge ${doneCount === 4 ? 'badge-ok' : 'badge-social'}">${doneCount}/4</span>`}
           </div>
           <div class="guide-track"><div class="guide-fill" style="width:${guidePct}%"></div></div>
-          ${doneCount < 5 ? '<div class="small">ทำเท่าที่สะดวกได้เลยค่ะ หากยังไม่พร้อมสามารถข้ามบางหัวข้อไว้ก่อนได้</div>' : ''}
+          ${doneCount < 4 ? '<div class="small">ทำเท่าที่สะดวกได้เลยค่ะ หากยังไม่พร้อมสามารถข้ามบางหัวข้อไว้ก่อนได้</div>' : ''}
         </div>
 
-        <div class="seg-bar seg-5">
-          ${QUICK_TABS.map(t => `<button type="button" class="seg-pill ${t.cls} ${quickType === t.id ? 'active' : ''}" data-qtype="${t.id}">
+        <div class="seg-bar">
+          ${QUICK_TABS.map(t => `<button type="button" class="seg-pill ${t.cls} ${quickType === t.id ? 'active' : ''}" data-qtype="${t.id}" style="display:flex;align-items:center;justify-content:center;gap:4px">
             ${doneMap[t.id] ? `<span class="done-dot">${icon('check', 10)}</span>` : ''}
             <span>${esc(t.label)}</span>
           </button>`).join('')}
@@ -533,6 +558,91 @@ window.OnjaiViews.hub = async function (container, ctx) {
       };
     });
 
+    // ONS4 Mode A handlers → Save & auto-navigate to Health page!
+    async function saveOns4AndGoHealth() {
+      cancelAutoAdvance();
+      const hasAny = ONS4_QS.some(q => ons4Vals[q.key] !== null && ons4Vals[q.key] !== undefined);
+      const nextPhys = findNextPending('');
+      const targetTab = nextPhys ? nextPhys.id : 'bp';
+
+      if (!hasAny) {
+        ctx.navigate('health', { pid: targetId, tab: targetTab, sub: 'from_ons4' });
+        return;
+      }
+
+      const scores = {
+        life_sat: ons4Vals.life_sat,
+        worthwhile: ons4Vals.worthwhile,
+        happy: ons4Vals.happy,
+        anxiety: ons4Vals.anxiety
+      };
+      const anxHigh = scores.anxiety !== null && Number(scores.anxiety) >= 7;
+      const lowPos = [scores.life_sat, scores.worthwhile, scores.happy].some(v => v !== null && Number(v) <= 3);
+      const stLabel = (anxHigh || lowPos) ? 'ควรติดตาม' : 'ปกติ';
+      summary.today_ons4 = { scores, datetime: nowLocalStr(), status: stLabel };
+      ons4Editing = false;
+      ons4Idx = 0;
+      if (ctx.updateCachedSummary) ctx.updateCachedSummary(summary);
+
+      // Fire-and-forget save to backend while immediately transitioning to Health page
+      call('saveOns4', { person_id: targetId, scores }).catch(() => {});
+
+      isAlert = false;
+      msg = 'บันทึกสุขภาวะทางใจเรียบร้อยแล้ว · กำลังพาไปบันทึกสุขภาพต่อค่ะ';
+      render();
+      autoTimer = setTimeout(() => {
+        autoTimer = null;
+        if (ctx.isStale && ctx.isStale()) return;
+        ctx.navigate('health', { pid: targetId, tab: targetTab, sub: 'from_ons4' });
+      }, 650);
+    }
+
+    container.querySelectorAll('[data-ons4-num]').forEach(b => {
+      b.onclick = () => {
+        cancelAutoAdvance();
+        const q = ONS4_QS[ons4Idx];
+        ons4Vals[q.key] = Number(b.dataset.ons4Num);
+        render();
+      };
+    });
+    const ons4Prev = container.querySelector('#ons4-prev');
+    if (ons4Prev) ons4Prev.onclick = () => { if (ons4Idx > 0) { ons4Idx--; render(); } };
+    const ons4Next = container.querySelector('#ons4-next');
+    if (ons4Next) {
+      ons4Next.onclick = () => {
+        if (ons4Idx < 3) { ons4Idx++; render(); }
+        else saveOns4AndGoHealth();
+      };
+    }
+    const ons4Skip = container.querySelector('#ons4-skip');
+    if (ons4Skip) {
+      ons4Skip.onclick = () => {
+        ons4Vals[ONS4_QS[ons4Idx].key] = null;
+        if (ons4Idx < 3) { ons4Idx++; render(); }
+        else saveOns4AndGoHealth();
+      };
+    }
+    const ons4CancelEdit = container.querySelector('#ons4-cancel-edit');
+    if (ons4CancelEdit) ons4CancelEdit.onclick = () => { ons4Editing = false; ons4Idx = 0; render(); };
+    const ons4Redo = container.querySelector('#ons4-redo');
+    if (ons4Redo) {
+      ons4Redo.onclick = () => {
+        cancelAutoAdvance();
+        ons4Editing = true;
+        ons4Idx = 0;
+        hydrateOns4FromSummary();
+        render();
+      };
+    }
+    const ons4GoHealth = container.querySelector('#ons4-go-health');
+    if (ons4GoHealth) {
+      ons4GoHealth.onclick = () => {
+        cancelAutoAdvance();
+        const nextPhys = findNextPending('');
+        ctx.navigate('health', { pid: targetId, tab: nextPhys ? nextPhys.id : 'bp', sub: 'from_ons4' });
+      };
+    }
+
     const guideJump = container.querySelector('#guide-jump');
     if (guideJump && nextPending) {
       guideJump.onclick = () => { cancelAutoAdvance(); quickType = nextPending.id; msg = ''; render(); };
@@ -580,76 +690,6 @@ window.OnjaiViews.hub = async function (container, ctx) {
     }
     const bfVid = container.querySelector('#bf-video-call');
     if (bfVid) bfVid.onclick = () => openLineCall(callUrl);
-
-    // ONS4 Mode A handlers
-    async function saveOns4Now() {
-      const hasAny = ONS4_QS.some(q => ons4Vals[q.key] !== null && ons4Vals[q.key] !== undefined);
-      if (!hasAny) {
-        isAlert = false;
-        const nextTab = findNextPending('ons4');
-        msg = 'ข้ามการประเมินจิตใจไว้ก่อนได้ค่ะ ไม่เป็นไรเลย';
-        if (nextTab) quickType = nextTab.id;
-        render();
-        return;
-      }
-      const scores = {
-        life_sat: ons4Vals.life_sat,
-        worthwhile: ons4Vals.worthwhile,
-        happy: ons4Vals.happy,
-        anxiety: ons4Vals.anxiety
-      };
-      const anxHigh = scores.anxiety !== null && Number(scores.anxiety) >= 7;
-      const lowPos = [scores.life_sat, scores.worthwhile, scores.happy].some(v => v !== null && Number(v) <= 3);
-      const stLabel = (anxHigh || lowPos) ? 'ควรติดตาม' : 'ปกติ';
-      summary.today_ons4 = { scores, datetime: nowLocalStr(), status: stLabel };
-      ons4Editing = false;
-      ons4Idx = 0;
-      if (ctx.updateCachedSummary) ctx.updateCachedSummary(summary);
-      scheduleNextAfterSave('ons4', stLabel === 'ควรติดตาม' ? 'บันทึกสุขภาวะทางใจเรียบร้อยแล้ว (ส่งกำลังใจและแจ้ง อสม. ช่วยดูแลค่ะ)' : 'บันทึกสุขภาวะทางใจทั้ง 4 ด้านเรียบร้อยแล้ว', false);
-      const r = await call('saveOns4', { person_id: targetId, scores });
-      if (!r || !r.ok) { cancelAutoAdvance(); isAlert = true; msg = (r && r.error) || 'บันทึกไม่สำเร็จ'; render(); }
-    }
-
-    container.querySelectorAll('[data-ons4-num]').forEach(b => {
-      b.onclick = () => {
-        cancelAutoAdvance();
-        const q = ONS4_QS[ons4Idx];
-        ons4Vals[q.key] = Number(b.dataset.ons4Num);
-        render();
-      };
-    });
-    const ons4Prev = container.querySelector('#ons4-prev');
-    if (ons4Prev) ons4Prev.onclick = () => { if (ons4Idx > 0) { ons4Idx--; render(); } };
-    const ons4Next = container.querySelector('#ons4-next');
-    if (ons4Next) {
-      ons4Next.onclick = () => {
-        if (ons4Idx < 3) { ons4Idx++; render(); }
-        else saveOns4Now();
-      };
-    }
-    const ons4Skip = container.querySelector('#ons4-skip');
-    if (ons4Skip) {
-      ons4Skip.onclick = () => {
-        ons4Vals[ONS4_QS[ons4Idx].key] = null;
-        if (ons4Idx < 3) { ons4Idx++; render(); }
-        else saveOns4Now();
-      };
-    }
-    const ons4Redo = container.querySelector('#ons4-redo');
-    if (ons4Redo) {
-      ons4Redo.onclick = () => {
-        const sc = (summary.today_ons4 && summary.today_ons4.scores) || {};
-        ons4Vals = {
-          life_sat: sc.life_sat !== undefined && sc.life_sat !== '' ? sc.life_sat : null,
-          worthwhile: sc.worthwhile !== undefined && sc.worthwhile !== '' ? sc.worthwhile : null,
-          happy: sc.happy !== undefined && sc.happy !== '' ? sc.happy : null,
-          anxiety: sc.anxiety !== undefined && sc.anxiety !== '' ? sc.anxiety : null
-        };
-        ons4Idx = 0;
-        ons4Editing = true;
-        render();
-      };
-    }
 
     // Instant Optimistic Save for BP / Weight / Steps + Gentle Auto-Advance
     const saveBtn = container.querySelector('#hub-save-log');
