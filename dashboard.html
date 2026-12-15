@@ -75,8 +75,8 @@
   function exportCsv(deidentified) {
     const list = filteredPersons();
     const headers = deidentified
-      ? ['person_id', 'age', 'gender', 'village', 'diseases', 'right', 'adl_score', 'adl_group', 'next_cga_date', 'overdue_cga', 'open_plans', 'med_pct_7d', 'latest_bp', 'today_steps', 'avg7_steps', 'learning_opened', 'learning_completed', 'learning_help', 'last_checkin_val']
-      : ['person_id', 'name', 'age', 'gender', 'phone', 'village', 'house', 'lat', 'lng', 'diseases', 'right', 'adl_score', 'adl_group', 'next_cga_date', 'overdue_cga', 'open_plans', 'med_pct_7d', 'latest_bp', 'today_steps', 'avg7_steps', 'learning_opened', 'learning_completed', 'learning_help', 'last_checkin_at', 'last_checkin_val'];
+      ? ['person_id', 'age', 'gender', 'village', 'diseases', 'right', 'adl_score', 'adl_group', 'next_cga_date', 'overdue_cga', 'open_plans', 'med_pct_7d', 'latest_bp', 'today_steps', 'avg7_steps', 'ons4_life_sat', 'ons4_worthwhile', 'ons4_happy', 'ons4_anxiety', 'learning_opened', 'learning_completed', 'learning_help', 'last_checkin_val']
+      : ['person_id', 'name', 'age', 'gender', 'phone', 'village', 'house', 'lat', 'lng', 'diseases', 'right', 'adl_score', 'adl_group', 'next_cga_date', 'overdue_cga', 'open_plans', 'med_pct_7d', 'latest_bp', 'today_steps', 'avg7_steps', 'ons4_life_sat', 'ons4_worthwhile', 'ons4_happy', 'ons4_anxiety', 'learning_opened', 'learning_completed', 'learning_help', 'last_checkin_at', 'last_checkin_val'];
     const csvRows = [headers.join(',')];
     list.forEach(p => {
       const rowObj = Object.assign({}, p, { age: calcAge(p.dob) });
@@ -182,8 +182,49 @@
     const p = d.person || {};
     const hLogs = d.health_logs || [];
     const bpLogs = hLogs.filter(x => x.type === 'bp');
-    const sgLogs = hLogs.filter(x => x.type === 'sugar');
+    const ons4Logs = hLogs.filter(x => x.type === 'ons4');
     const wtLogs = hLogs.filter(x => x.type === 'weight');
+    function parseOns4(v) {
+      if (!v) return null;
+      if (typeof v === 'object') return v;
+      try { return JSON.parse(String(v)); } catch (e) { return null; }
+    }
+    function buildOns4Section() {
+      const domains = [
+        { k: 'life_sat', label: '1. ความพึงพอใจในชีวิต', col: '#0F766E', rev: false },
+        { k: 'worthwhile', label: '2. สิ่งที่ทำมีคุณค่า', col: '#2563EB', rev: false },
+        { k: 'happy', label: '3. ความสุข', col: '#6D28D9', rev: false },
+        { k: 'anxiety', label: '4. ความวิตกกังวล (ยิ่งน้อยยิ่งดี)', col: '#D97706', rev: true }
+      ];
+      if (!ons4Logs.length) return '<p class="small">ยังไม่มีข้อมูลประเมินสุขภาวะทางใจ (ONS4)</p>';
+      const latest = parseOns4(ons4Logs[ons4Logs.length - 1].value) || {};
+      return `<div class="stack-sm">
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px">
+          ${domains.map(dm => {
+            const v = latest[dm.k];
+            const has = v !== null && v !== undefined && v !== '';
+            const warn = has && (dm.rev ? Number(v) >= 7 : Number(v) <= 3);
+            return `<div style="background:${warn ? '#FEF2F2' : '#F8FAFC'};border:1px solid ${warn ? '#FECACA' : 'var(--line)'};border-radius:12px;padding:10px">
+              <div class="small">${esc(dm.label)}</div>
+              <div style="font-family:'Prompt',sans-serif;font-size:20px;font-weight:700;color:${warn ? 'var(--red)' : dm.col}">${has ? esc(v) + '/10' : 'ข้าม'}</div>
+            </div>`;
+          }).join('')}
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          ${domains.map(dm => {
+            const pts = ons4Logs.map(l => {
+              const sc = parseOns4(l.value);
+              const n = sc && sc[dm.k] !== null && sc[dm.k] !== undefined && sc[dm.k] !== '' ? Number(sc[dm.k]) : null;
+              return n === null || isNaN(n) ? null : { datetime: l.datetime, value: n };
+            }).filter(Boolean).slice(-7);
+            return `<div style="border:1px solid var(--line);border-radius:12px;padding:10px">
+              <div class="small" style="font-weight:700;color:${dm.col};margin-bottom:4px">${esc(dm.label)}</div>
+              ${pts.length >= 2 ? buildLineSvg(pts, '/10', dm.rev ? 7 : null, dm.label) : '<span class="small">ล่าสุด: ' + (pts.length ? pts[0].value + '/10' : '-') + ' (ต้องมี ≥ 2 วันเพื่อแสดงกราฟ)</span>'}
+            </div>`;
+          }).join('')}
+        </div>
+      </div>`;
+    }
     const lastBp = bpLogs[bpLogs.length - 1];
     const stepList = d.step_logs || [];
     const avg7 = stepList.length ? Math.round(stepList.slice(-7).reduce((s, r) => s + (Number(r.steps) || 0), 0) / Math.min(7, stepList.length)) : 0;
@@ -197,12 +238,13 @@
         <div class="row-between" style="flex-wrap:wrap;gap:8px">
           <h3>แนวโน้มข้อมูลสุขภาพรายวัน</h3>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
-            ${[['bp', 'ความดัน'], ['steps', 'ก้าวเดิน'], ['weight', 'น้ำหนัก']].map(([k, lbl]) => `
+            ${[['bp', 'ความดัน'], ['ons4', 'จิตใจ (ONS4)'], ['weight', 'น้ำหนัก'], ['steps', 'ก้าวเดิน']].map(([k, lbl]) => `
               <button type="button" class="btn ${detailState.metric === k ? 'btn-pri' : 'btn-sec'} btn-sm" data-m="${k}">${lbl}</button>
             `).join('')}
           </div>
         </div>
         ${detailState.metric === 'bp' ? buildLineSvg(bpLogs, 'mmHg', 140, 'ความดันโลหิต') :
+          detailState.metric === 'ons4' ? buildOns4Section() :
           detailState.metric === 'weight' ? buildLineSvg(wtLogs, 'กก.', null, 'น้ำหนักตัว') :
           buildStepBarsSvg(stepList, d.step_goal)}
       </div>`;

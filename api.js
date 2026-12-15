@@ -72,6 +72,8 @@
         { person_id: 'UJ-0001', datetime: addDays(-1) + ' 07:40:00', type: 'sugar', value: 146, value2: '', status: 'สูงกว่าเกณฑ์', recorded_by: 'self' },
         { person_id: 'UJ-0001', datetime: addDays(-1) + ' 08:05:00', type: 'weight', value: 56.5, value2: '', status: 'ปกติ', recorded_by: 'self' },
         { person_id: 'UJ-0001', datetime: today + ' 08:12:00', type: 'checkin', value: 'สบายดี', value2: '', status: 'ปกติ', recorded_by: 'self' },
+        { person_id: 'UJ-0001', datetime: addDays(-3) + ' 09:00:00', type: 'ons4', value: JSON.stringify({ life_sat: 7, worthwhile: 7, happy: 8, anxiety: 3 }), value2: '', status: 'ปกติ', recorded_by: 'self' },
+        { person_id: 'UJ-0001', datetime: addDays(-1) + ' 09:15:00', type: 'ons4', value: JSON.stringify({ life_sat: 8, worthwhile: 8, happy: 8, anxiety: 2 }), value2: '', status: 'ปกติ', recorded_by: 'self' },
         { person_id: 'UJ-0002', datetime: addDays(-2) + ' 09:00:00', type: 'checkin', value: 'ไม่ค่อยสบาย', value2: '', status: 'เตือน', recorded_by: 'CG-0001' }
       ],
       assessments: [
@@ -172,7 +174,22 @@
     }
     if (action === 'me') {
       const dailySummary = (isElder && payload.include_summary) ? await demoCall('getDailySummary', { person_id: db.persons[0].person_id }) : null;
-      return { ok: true, registered: true, me, elders: isElder ? [db.persons[0]] : carerElders(), carers: isElder ? personCarers(db.persons[0].person_id) : [], dailySummary, config: { settings: db.settings, villages: db.villages, contents: payload.lite_config ? [] : db.contents } };
+      const profiles = {
+        hasElder: !!db.persons[0],
+        hasCarer: !!db.users[0],
+        elderCode: db.persons[0] ? db.persons[0].person_id : '',
+        elderName: db.persons[0] ? db.persons[0].name : '',
+        carerCode: db.users[0] ? db.users[0].user_id : '',
+        carerName: db.users[0] ? db.users[0].name : '',
+        carerRole: db.users[0] ? db.users[0].role : 'staff'
+      };
+      return { ok: true, registered: true, me, profiles, elders: isElder ? [db.persons[0]] : carerElders(), carers: isElder ? personCarers(db.persons[0].person_id) : [], dailySummary, config: { settings: db.settings, villages: db.villages, contents: payload.lite_config ? [] : db.contents } };
+    }
+    if (action === 'switchRole') {
+      const target = payload.target === 'elder' ? 'elder' : 'carer';
+      db.demoRole = target;
+      saveDB(db);
+      return { ok: true, role: target, switched: true };
     }
     if (action === 'register') {
       const f = payload.form || {};
@@ -354,6 +371,14 @@
       const lastBp = hLogs.filter(l => l.type === 'bp').pop() || null;
       const lastSugar = hLogs.filter(l => l.type === 'sugar').pop() || null;
       const lastWeight = hLogs.filter(l => l.type === 'weight').pop() || null;
+      const todayBefast = hLogs.filter(l => l.type === 'befast' && String(l.datetime).slice(0, 10) === today).pop() || null;
+      const todayOns4Raw = hLogs.filter(l => l.type === 'ons4' && String(l.datetime).slice(0, 10) === today).pop() || null;
+      let todayOns4 = null;
+      if (todayOns4Raw) {
+        let sc = {};
+        try { sc = typeof todayOns4Raw.value === 'object' ? todayOns4Raw.value : JSON.parse(String(todayOns4Raw.value || '{}')); } catch (e) {}
+        todayOns4 = { scores: sc, datetime: todayOns4Raw.datetime, status: todayOns4Raw.status || 'ปกติ' };
+      }
       const sLogs = (db.step_logs || []).filter(s => s.person_id === pid);
       const tStep = sLogs.find(s => s.date === today);
       const goal = (tStep && Number(tStep.goal)) || (p && p.adl_group === 'ติดบ้าน' ? 2500 : 5000);
@@ -364,6 +389,7 @@
       return {
         ok: true, person_id: pid, date: today,
         checkin: todayCheck, latest_bp: lastBp, latest_sugar: lastSugar, latest_weight: lastWeight,
+        today_befast: todayBefast, today_ons4: todayOns4,
         steps: { today_steps: tStep ? Number(tStep.steps) : 0, goal },
         meds_summary: { total: meds.length, taken: meds.filter(m => takenIds.has(m.med_id)).length, next_med: nextMed },
         next_appt: appts[0] || null,
@@ -398,6 +424,22 @@
       saveDB(db);
       return { ok: true, status, value, onset, datetime: t, notified: hasRisk ? 1 : 0 };
     }
+    if (action === 'saveOns4') {
+      const pid = payload.person_id || me.code;
+      const sc = payload.scores || {};
+      const cleanSc = {};
+      ['life_sat', 'worthwhile', 'happy', 'anxiety'].forEach(k => {
+        const v = sc[k];
+        cleanSc[k] = (v === null || v === undefined || v === '') ? null : Math.max(0, Math.min(10, Number(v)));
+      });
+      const anxHigh = cleanSc.anxiety !== null && cleanSc.anxiety >= 7;
+      const lowPos = [cleanSc.life_sat, cleanSc.worthwhile, cleanSc.happy].some(v => v !== null && v <= 3);
+      const status = (anxHigh || lowPos) ? 'ควรติดตาม' : 'ปกติ';
+      const t = nowStr();
+      db.health_logs.push({ person_id: pid, datetime: t, type: 'ons4', value: JSON.stringify(cleanSc), value2: '', status, recorded_by: me.code });
+      saveDB(db);
+      return { ok: true, scores: cleanSc, status, datetime: t, notified: status === 'ควรติดตาม' ? 1 : 0 };
+    }
     if (action === 'updateProfile') {
       const pid = payload.person_id || me.code;
       const p = db.persons.find(x => x.person_id === pid);
@@ -428,6 +470,9 @@
         const checks = db.health_logs.filter(l => l.person_id === p.person_id && l.type === 'checkin');
         const last = checks[checks.length - 1];
         const lastBp = db.health_logs.filter(l => l.person_id === p.person_id && l.type === 'bp').pop();
+        const lastOns4 = db.health_logs.filter(l => l.person_id === p.person_id && l.type === 'ons4').pop();
+        let ons4Sc = {};
+        if (lastOns4) { try { ons4Sc = JSON.parse(String(lastOns4.value || '{}')); } catch (e) {} }
         const openPlans = db.care_plans.filter(pl => pl.person_id === p.person_id && pl.status !== 'เสร็จแล้ว').length;
         const overdue = !p.next_cga_date || p.next_cga_date <= today;
         const lls = (db.learning_logs || []).filter(l => l.person_id === p.person_id);
@@ -450,7 +495,11 @@
           learning_completed: new Set(lls.filter(l => l.status === 'completed').map(l => l.content_id)).size,
           learning_help: lls.filter(l => l.status === 'need_help').length,
           today_steps: tStep ? Number(tStep.steps) : 0,
-          avg7_steps: avg7
+          avg7_steps: avg7,
+          ons4_life_sat: ons4Sc.life_sat != null ? ons4Sc.life_sat : '',
+          ons4_worthwhile: ons4Sc.worthwhile != null ? ons4Sc.worthwhile : '',
+          ons4_happy: ons4Sc.happy != null ? ons4Sc.happy : '',
+          ons4_anxiety: ons4Sc.anxiety != null ? ons4Sc.anxiety : ''
         });
       });
       return {
@@ -495,6 +544,13 @@
       const sosEvents = (db.sos_events || []).filter(s => s.person_id === pid).slice().reverse();
       const timeline = [];
       hLogs.forEach(l => {
+        if (l.type === 'ons4') {
+          let sc = {};
+          try { sc = JSON.parse(String(l.value || '{}')); } catch (e) {}
+          const f = k => sc[k] != null ? sc[k] : '-';
+          timeline.push({ dt: l.datetime, tag: 'จิตใจ ONS4', tone: l.status === 'ควรติดตาม' ? 'gold' : 'teal', text: `พึงพอใจ ${f('life_sat')}/10 · คุณค่า ${f('worthwhile')}/10 · ความสุข ${f('happy')}/10 · กังวล ${f('anxiety')}/10` });
+          return;
+        }
         const tag = l.type === 'checkin' ? 'เช็กอิน' : l.type === 'bp' ? 'ความดัน' : l.type === 'befast' ? 'BEFAST' : l.type === 'sugar' ? 'น้ำตาล' : 'น้ำหนัก';
         const tone = l.type === 'befast' ? (l.status === 'วิกฤต' ? 'red' : 'teal') : (l.status && l.status !== 'ปกติ' ? 'gold' : 'teal');
         const text = l.type === 'bp' ? `ความดัน ${l.value}/${l.value2} mmHg (${l.status})` : l.type === 'befast' ? `เช็กอาการ BEFAST: ${l.value}${l.value2 ? ' · ' + l.value2 : ''}` : l.type === 'weight' ? `น้ำหนัก ${l.value} กก.` : `เช็กอิน: ${l.value}`;

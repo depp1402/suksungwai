@@ -90,7 +90,8 @@
         cid: qs.get('cid') || '',
         vid: qs.get('vid') || '',
         tab: qs.get('tab') || '',
-        sub: qs.get('sub') || ''
+        sub: qs.get('sub') || '',
+        add_role: qs.get('add_role') || ''
       }
     };
   }
@@ -100,9 +101,18 @@
   let currentPage = requestedPage || (DEMO ? 'hub' : 'register');
   let currentParams = routeInfo.params;
   let ctx = {
-    me: null, elders: [], carers: [], config: null, dailySummary: null,
+    me: null, profiles: null, elders: [], carers: [], config: null, dailySummary: null,
     isCachePreview: false,
-    params: currentParams, navigate, reloadMe: loadMe, updateCachedSummary
+    params: currentParams, navigate, reloadMe: loadMe, updateCachedSummary,
+    switchRole: async function (target) {
+      const r = await call('switchRole', { target });
+      if (!r || !r.ok) return r || { ok: false, error: 'สลับบทบาทไม่สำเร็จ' };
+      try { localStorage.removeItem(CACHE_KEY); } catch (e) {}
+      ctx.dailySummary = null;
+      await loadMe();
+      await navigate(target === 'elder' ? 'hub' : 'carelinks', {});
+      return r;
+    }
   };
 
   function readCache() {
@@ -122,6 +132,7 @@
       localStorage.setItem(CACHE_KEY, JSON.stringify({
         savedAt: Date.now(),
         me: ctx.me,
+        profiles: ctx.profiles,
         elders: ctx.elders,
         carers: ctx.carers,
         config: ctx.config,
@@ -214,6 +225,7 @@
       if (!cfg.contents || !cfg.contents.length) cfg.contents = window.ONJAI_DEFAULT_CONTENTS || [];
       ctx.config = cfg;
       ctx.me = res.registered ? res.me : null;
+      ctx.profiles = res.profiles || null;
       ctx.elders = res.elders || [];
       ctx.carers = res.carers || [];
       if (res.dailySummary && res.dailySummary.ok) ctx.dailySummary = res.dailySummary;
@@ -256,6 +268,7 @@
     let renderedFromCache = false;
     if (cached && cached.me) {
       ctx.me = cached.me;
+      ctx.profiles = cached.profiles || null;
       ctx.elders = cached.elders || [];
       ctx.carers = cached.carers || [];
       ctx.config = cached.config || { contents: window.ONJAI_DEFAULT_CONTENTS || [] };
