@@ -100,6 +100,9 @@
   let requestedPage = routeInfo.requestedPage;
   let currentPage = requestedPage || (DEMO ? 'hub' : 'register');
   let currentParams = routeInfo.params;
+  let navSeq = 0;
+  let userNavigated = false;
+  let activeCleanups = [];
   let ctx = {
     me: null, profiles: null, elders: [], carers: [], config: null, dailySummary: null,
     isCachePreview: false,
@@ -238,7 +241,12 @@
     applyHeader();
   }
 
-  async function navigate(page, params) {
+  async function navigate(page, params, opts) {
+    const fromBoot = !!(opts && opts.fromBoot);
+    if (!fromBoot) userNavigated = true;
+    const mySeq = ++navSeq;
+    activeCleanups.splice(0).forEach(fn => { try { fn(); } catch (e) {} });
+
     currentPage = page;
     currentParams = params || {};
     ctx.params = currentParams;
@@ -248,9 +256,22 @@
     renderDemoChrome();
     renderBottomNav();
     const viewFn = window.OnjaiViews[currentPage] || window.OnjaiViews.hub || window.OnjaiViews.register;
+    const mount = document.createElement('div');
+    mount.className = 'view-mount';
+    mount.dataset.page = currentPage;
     app.innerHTML = '';
+    app.appendChild(mount);
     window.scrollTo({ top: 0, behavior: 'instant' });
-    await viewFn(app, ctx);
+    const navParams = Object.assign({}, currentParams);
+    const viewCtx = new Proxy(ctx, {
+      get(target, prop) {
+        if (prop === 'params') return navParams;
+        if (prop === 'isStale') return () => mySeq !== navSeq;
+        if (prop === 'onCleanup') return fn => { if (mySeq === navSeq && typeof fn === 'function') activeCleanups.push(fn); };
+        return target[prop];
+      }
+    });
+    await viewFn(mount, viewCtx);
   }
 
   document.getElementById('brand-profile-btn').onclick = () => {
@@ -278,7 +299,7 @@
       if (currentPage === 'hub' || currentPage === 'contents' || currentPage === 'settings') {
         syncPill.style.display = 'inline-block';
         ctx.isCachePreview = true;
-        await navigate(currentPage, currentParams);
+        await navigate(currentPage, currentParams, { fromBoot: true });
         renderedFromCache = true;
       }
     }
@@ -290,7 +311,7 @@
       window.__LIFF_READY = true;
       if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
       routeInfo = parseRouteFromUrl();
-      if (routeInfo.requestedPage) {
+      if (!userNavigated && routeInfo.requestedPage) {
         requestedPage = routeInfo.requestedPage;
         currentPage = requestedPage;
         currentParams = routeInfo.params;
@@ -299,11 +320,17 @@
     ctx.isCachePreview = false;
     await loadMe();
     syncPill.style.display = 'none';
-    if (!requestedPage && ctx.me) {
-      currentPage = ctx.me.role === 'elder' ? 'hub' : 'carelinks';
-    }
-    if (!renderedFromCache || currentPage === 'hub' || currentPage === 'contents' || !ctx.me) {
-      await navigate(currentPage, currentParams);
+    if (!userNavigated) {
+      if (!requestedPage && ctx.me) {
+        currentPage = ctx.me.role === 'elder' ? 'hub' : 'carelinks';
+      }
+      if (!renderedFromCache || currentPage === 'hub' || currentPage === 'contents' || !ctx.me) {
+        await navigate(currentPage, currentParams, { fromBoot: true });
+      } else {
+        renderBottomNav();
+      }
+    } else if (!DEMO && !ctx.me && currentPage !== 'register' && currentPage !== 'contents') {
+      await navigate('register', {}, { fromBoot: true });
     } else {
       renderBottomNav();
     }
