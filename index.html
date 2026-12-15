@@ -255,7 +255,22 @@
     }
     renderDemoChrome();
     renderBottomNav();
-    const viewFn = window.OnjaiViews[currentPage] || window.OnjaiViews.hub || window.OnjaiViews.register;
+    let viewFn = window.OnjaiViews[currentPage];
+    if (!viewFn && ['hub', 'health', 'meds', 'contents', 'settings', 'register', 'carelinks', 'cga', 'gis', 'careplan'].includes(currentPage)) {
+      await new Promise(resolve => {
+        const sc = document.createElement('script');
+        sc.src = `./views/${currentPage}.js?r=${Date.now()}`;
+        sc.onload = resolve;
+        sc.onerror = resolve;
+        document.head.appendChild(sc);
+      });
+      if (mySeq !== navSeq) return;
+      viewFn = window.OnjaiViews[currentPage];
+    }
+    if (!viewFn) {
+      app.innerHTML = `<div class="card-alert"><h2>โหลดหน้านี้ไม่สำเร็จ</h2><p class="small" style="margin-top:6px">กรุณาตรวจสอบอินเทอร์เน็ตแล้วแตะแท็บนี้อีกครั้งค่ะ</p></div>`;
+      return;
+    }
     const mount = document.createElement('div');
     mount.className = 'view-mount';
     mount.dataset.page = currentPage;
