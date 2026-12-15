@@ -49,6 +49,7 @@ window.OnjaiViews.health = async function (container, ctx) {
     if (walk.watchId !== null && navigator.geolocation) { navigator.geolocation.clearWatch(walk.watchId); walk.watchId = null; }
     walk.running = false;
   }
+  if (ctx.onCleanup) ctx.onCleanup(stopWalkTimer);
 
   function svgLineChart(items, unit, warnVal) {
     if (items.length < 2) return '<p class="small">บันทึกอย่างน้อย 2 ครั้งเพื่อแสดงกราฟแนวโน้ม</p>';

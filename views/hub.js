@@ -82,6 +82,7 @@ window.OnjaiViews.hub = async function (container, ctx) {
   function cancelAutoAdvance() {
     if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
   }
+  if (ctx.onCleanup) ctx.onCleanup(cancelAutoAdvance);
 
   function getDoneMap() {
     const today = todayYmdLocal();
@@ -117,6 +118,7 @@ window.OnjaiViews.hub = async function (container, ctx) {
       render();
       autoTimer = setTimeout(() => {
         autoTimer = null;
+        if (ctx.isStale && ctx.isStale()) return;
         quickType = nextTab.id;
         render();
       }, 1100);
