@@ -118,6 +118,8 @@ window.OnjaiViews.settings = async function (container, ctx) {
   }
 
   function renderPrefsSub() {
+    const prof = ctx.profiles || {};
+    const hasCarer = !!prof.hasCarer;
     return `<div class="stack">
       <div class="card stack-sm">
         <h3>ขนาดตัวอักษรในหน้าจอ</h3>
@@ -134,6 +136,16 @@ window.OnjaiViews.settings = async function (container, ctx) {
         <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
           ${[3000, 5000, 7000].map(g => `<button type="button" class="btn ${stepGoal === g ? 'btn-pri' : 'btn-sec'} btn-sm" data-goal="${g}">${g.toLocaleString()} ก้าว</button>`).join('')}
         </div>
+      </div>
+
+      <div class="role-switch-card">
+        <div style="font-family:'Prompt',sans-serif;font-weight:700;font-size:16px;color:var(--indigo)">สลับบทบาทการใช้งาน (จำข้อมูลเดิมไว้ครบ)</div>
+        <div class="small">${hasCarer
+          ? 'บัญชี LINE ของคุณมีข้อมูลผู้ดูแล/อสม. (' + esc(prof.carerCode || '') + ') อยู่แล้ว กดสลับได้ทันทีโดยไม่ต้องกรอกใหม่ค่ะ'
+          : 'หากต้องการใช้งานในบทบาท อสม./ผู้ดูแล/เจ้าหน้าที่ เพิ่มเติม ลงทะเบียนเพิ่มครั้งเดียวแล้วสลับไปมาได้ตลอดค่ะ (ข้อมูลผู้สูงอายุไม่หาย)'}</div>
+        ${hasCarer
+          ? `<button type="button" class="btn btn-carer btn-full" id="btn-sw-carer">สลับไปโหมด อสม./ผู้ดูแล (${esc(prof.carerCode || '')}) ทันที</button>`
+          : `<button type="button" class="btn btn-carer btn-full" id="btn-add-carer">เพิ่มบทบาท อสม./ผู้ดูแล (เก็บข้อมูลเดิมไว้)</button>`}
       </div>
     </div>`;
   }
@@ -318,6 +330,18 @@ window.OnjaiViews.settings = async function (container, ctx) {
         render();
       };
     });
+
+    const swCarer = container.querySelector('#btn-sw-carer');
+    if (swCarer) {
+      swCarer.onclick = async () => {
+        swCarer.disabled = true;
+        swCarer.textContent = 'กำลังสลับบทบาท...';
+        const r = ctx.switchRole ? await ctx.switchRole('carer') : { ok: false };
+        if (!r || !r.ok) { isAlert = true; msg = (r && r.error) || 'สลับบทบาทไม่สำเร็จ'; render(); }
+      };
+    }
+    const addCarer = container.querySelector('#btn-add-carer');
+    if (addCarer) addCarer.onclick = () => ctx.navigate('register', { add_role: 'carer' });
   }
 
   await load();

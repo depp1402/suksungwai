@@ -5,7 +5,7 @@ window.OnjaiViews = window.OnjaiViews || {};
 window.OnjaiViews.health = async function (container, ctx) {
   const { esc, call, icon, befastIcon, openLineCall } = window.OnjaiAPI;
   let targetId = ctx.params.pid || (ctx.elders[0] && ctx.elders[0].person_id) || ctx.me.code;
-  let tab = ['steps', 'bp', 'weight', 'befast'].indexOf(ctx.params.tab) >= 0 ? ctx.params.tab : 'steps';
+  let tab = ['bp', 'befast', 'ons4', 'weight', 'steps'].indexOf(ctx.params.tab) >= 0 ? ctx.params.tab : 'bp';
   let logs = [];
   let stepData = { today_steps: 0, goal: 5000, avg7: 0, sync_token: '', logs: [] };
   let msg = '', isAlert = false, showAutoGuide = false, guideOS = 'ios';
@@ -262,20 +262,96 @@ window.OnjaiViews.health = async function (container, ctx) {
       </div>
     </div>`;
 
+    function parseOns4(v) {
+      if (!v) return null;
+      if (typeof v === 'object') return v;
+      try { return JSON.parse(String(v)); } catch (e) { return null; }
+    }
+    function svgOns4Chart(list, key, color, warnHigh) {
+      const ptsData = list.map(l => {
+        const sc = parseOns4(l.value);
+        const n = sc && sc[key] !== null && sc[key] !== undefined && sc[key] !== '' ? Number(sc[key]) : null;
+        return n === null || isNaN(n) ? null : { dt: String(l.datetime).slice(5, 10), val: n };
+      }).filter(Boolean).slice(-7);
+      if (ptsData.length < 2) return '<p class="small">บันทึกอย่างน้อย 2 วันเพื่อแสดงกราฟแนวโน้ม</p>';
+      const W = 440, H = 135, pad = 24;
+      const pts = ptsData.map((x, i) => ({
+        px: pad + (i / (ptsData.length - 1)) * (W - pad * 2),
+        py: H - pad - (x.val / 10) * (H - pad * 2),
+        val: x.val, dt: x.dt
+      }));
+      const path = pts.map((p, i) => (i === 0 ? 'M' : 'L') + p.px.toFixed(1) + ',' + p.py.toFixed(1)).join(' ');
+      const warnY = H - pad - ((warnHigh ? 7 : 3) / 10) * (H - pad * 2);
+      return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
+        <line x1="${pad}" y1="${warnY}" x2="${W - pad}" y2="${warnY}" stroke="#D97706" stroke-dasharray="4,4" stroke-width="1.3"/>
+        <text x="${W - pad}" y="${warnY - 4}" text-anchor="end" font-size="10.5" fill="#92400E">${warnHigh ? 'เกณฑ์ติดตาม ≥ 7' : 'เกณฑ์ติดตาม ≤ 3'}</text>
+        <path d="${path}" fill="none" stroke="${color}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+        ${pts.map(p => `<circle cx="${p.px}" cy="${p.py}" r="4.5" fill="${color}"/><text x="${p.px}" y="${p.py - 8}" text-anchor="middle" font-size="11.5" font-weight="600" fill="#132A27">${p.val}</text><text x="${p.px}" y="${H - 4}" text-anchor="middle" font-size="10.5" fill="#4B6360">${p.dt}</text>`).join('')}
+      </svg>`;
+    }
+
+    const ons4Logs = logs.filter(l => l.type === 'ons4');
+    const latestOns4 = ons4Logs.length ? ons4Logs[ons4Logs.length - 1] : null;
+    const latestSc = latestOns4 ? (parseOns4(latestOns4.value) || {}) : null;
+    const ONS4_DOMAINS = [
+      { key: 'life_sat', label: '1. ความพึงพอใจในชีวิต', color: '#0F766E', rev: false },
+      { key: 'worthwhile', label: '2. สิ่งที่ทำมีคุณค่า', color: '#2563EB', rev: false },
+      { key: 'happy', label: '3. ความสุข', color: '#6D28D9', rev: false },
+      { key: 'anxiety', label: '4. ความวิตกกังวล (ยิ่งน้อยยิ่งดี)', color: '#D97706', rev: true }
+    ];
+    const ons4TabHtml = `<div class="stack">
+      <div class="card card-accent-elder stack-sm">
+        <div class="row-between">
+          <h3>สุขภาวะทางใจล่าสุด (ONS4 · 0–10)</h3>
+          <button type="button" class="btn btn-pri btn-sm" id="hl-go-ons4">บันทึกวันนี้</button>
+        </div>
+        <p class="small">ประเมินแยก 4 ด้าน ไม่มีคะแนนรวม (ด้านที่ 1–3 คะแนนยิ่งสูงยิ่งดี · ด้านที่ 4 ความวิตกกังวล คะแนนยิ่งน้อยยิ่งดี)</p>
+        ${latestSc ? `<div class="ons4-sum-grid">
+          ${ONS4_DOMAINS.map(dm => {
+            const v = latestSc[dm.key];
+            const has = v !== null && v !== undefined && v !== '';
+            const warn = has && (dm.rev ? Number(v) >= 7 : Number(v) <= 3);
+            return `<div class="ons4-sum-tile ${warn ? 'warn' : ''}">
+              <div class="small">${esc(dm.label)}</div>
+              <div style="font-family:'Prompt',sans-serif;font-size:20px;font-weight:700;color:${warn ? 'var(--red)' : dm.color}">${has ? esc(v) + ' / 10' : 'ข้าม'}</div>
+            </div>`;
+          }).join('')}
+        </div>` : '<p class="small">ยังไม่มีข้อมูลประเมินสุขภาวะทางใจ กดปุ่ม "บันทึกวันนี้" เพื่อเริ่มทำได้เลยค่ะ</p>'}
+      </div>
+      ${ONS4_DOMAINS.map(dm => `<div class="card stack-sm">
+        <h3 style="font-size:15.5px;color:${dm.color}">${esc(dm.label)}</h3>
+        ${svgOns4Chart(ons4Logs, dm.key, dm.color, dm.rev)}
+      </div>`).join('')}
+      <div class="card stack-sm">
+        <h3>ประวัติการประเมินจิตใจ (ONS4)</h3>
+        ${ons4Logs.length ? ons4Logs.slice().reverse().slice(0, 10).map(l => {
+          const sc = parseOns4(l.value) || {};
+          const f = k => (sc[k] !== null && sc[k] !== undefined && sc[k] !== '') ? sc[k] : '-';
+          return `<div class="kv-row" style="align-items:flex-start;gap:8px">
+            <span class="small">${esc(String(l.datetime).slice(0, 16))}</span>
+            <span style="text-align:right;font-size:13.5px">พึงพอใจ <b>${f('life_sat')}</b> · คุณค่า <b>${f('worthwhile')}</b> · สุข <b>${f('happy')}</b> · กังวล <b>${f('anxiety')}</b>
+              <br><span class="badge ${l.status === 'ควรติดตาม' ? 'badge-gold' : 'badge-ok'}">${esc(l.status || 'ปกติ')}</span>
+            </span>
+          </div>`;
+        }).join('') : '<p class="small">ยังไม่มีประวัติการประเมินจิตใจ</p>'}
+      </div>
+    </div>`;
+
     container.innerHTML = `<div class="stack">
       <div>
         <h1 style="display:flex;align-items:center;gap:8px">${icon('activity', 24)} สมุดสุขภาพ</h1>
-        <p class="sub">ติดตามก้าวเดิน ความดัน น้ำหนัก และประเมินอาการ BEFAST</p>
+        <p class="sub">ติดตามความดัน BEFAST สุขภาวะทางใจ (ONS4) น้ำหนัก และก้าวเดิน</p>
       </div>
       ${elderSelector}
-      <div class="tabs" style="grid-template-columns:repeat(4,1fr)">
-        <button type="button" class="tab-btn ${tab === 'steps' ? 'active' : ''}" data-tab="steps" style="font-size:14px">${icon('walk', 15)} ก้าวเดิน</button>
-        <button type="button" class="tab-btn ${tab === 'bp' ? 'active' : ''}" data-tab="bp" style="font-size:14px">${icon('activity', 15)} ความดัน</button>
-        <button type="button" class="tab-btn ${tab === 'weight' ? 'active' : ''}" data-tab="weight" style="font-size:14px">${icon('scale', 15)} น้ำหนัก</button>
-        <button type="button" class="tab-btn ${tab === 'befast' ? 'active' : ''}" data-tab="befast" style="font-size:14px">${icon('alert', 15)} BEFAST</button>
+      <div class="tabs" style="grid-template-columns:repeat(5,1fr);gap:4px">
+        <button type="button" class="tab-btn ${tab === 'bp' ? 'active' : ''}" data-tab="bp" style="font-size:13px;padding:8px 2px">ความดัน</button>
+        <button type="button" class="tab-btn ${tab === 'befast' ? 'active' : ''}" data-tab="befast" style="font-size:13px;padding:8px 2px">BEFAST</button>
+        <button type="button" class="tab-btn ${tab === 'ons4' ? 'active' : ''}" data-tab="ons4" style="font-size:13px;padding:8px 2px">จิตใจ</button>
+        <button type="button" class="tab-btn ${tab === 'weight' ? 'active' : ''}" data-tab="weight" style="font-size:13px;padding:8px 2px">น้ำหนัก</button>
+        <button type="button" class="tab-btn ${tab === 'steps' ? 'active' : ''}" data-tab="steps" style="font-size:13px;padding:8px 2px">ก้าวเดิน</button>
       </div>
 
-      ${tab === 'steps' ? renderStepsTab() : tab === 'befast' ? befastTabHtml : `
+      ${tab === 'steps' ? renderStepsTab() : tab === 'befast' ? befastTabHtml : tab === 'ons4' ? ons4TabHtml : `
       <div class="card card-accent-elder stack">
         <h2 style="display:flex;align-items:center;gap:8px">${icon(meta.ic, 20)} บันทึก${meta.title}</h2>
         ${tab === 'bp' ? `
@@ -422,6 +498,9 @@ window.OnjaiViews.health = async function (container, ctx) {
       };
       const bfCall = container.querySelector('#hl-bf-call');
       if (bfCall) bfCall.onclick = () => openLineCall(callUrl);
+    } else if (tab === 'ons4') {
+      const goOns4 = container.querySelector('#hl-go-ons4');
+      if (goOns4) goOns4.onclick = () => ctx.navigate('hub', { pid: targetId, sub: 'ons4' });
     } else {
       const saveBtn = container.querySelector('#hl-save');
       if (saveBtn) saveBtn.onclick = async () => {

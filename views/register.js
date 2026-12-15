@@ -8,9 +8,12 @@ window.OnjaiViews.register = function (container, ctx) {
     ? ctx.config.villages : ['หมู่ 1', 'หมู่ 2', 'หมู่ 3', 'หมู่ 4', 'หมู่ 5', 'หมู่ 6'];
   const ROLE = { elder: 'ผู้สูงอายุ ใช้เอง', family: 'ญาติหรือผู้ดูแลในบ้าน', staff: 'อสม. / CG / เจ้าหน้าที่' };
 
+  const addRole = ctx.params && ctx.params.add_role;
   const S = {
-    step: 'role', role: null, consent: false, err: '', busy: false, code: '', already: false, linkedCount: 0,
-    f: { name: '', dob: '', gender: '', phone: '', diseases: [], right: '', emName: '', emPhone: '', village: '', house: '', lat: '', lng: '', relation: '', unit: '', code: '' }
+    step: addRole === 'elder' ? 'consent' : 'role',
+    role: addRole === 'elder' ? 'elder' : (addRole === 'carer' ? 'staff' : null),
+    consent: false, err: '', busy: false, code: '', already: false, linkedCount: 0,
+    f: { name: (ctx.me && ctx.me.name) || '', dob: '', gender: '', phone: (ctx.me && ctx.me.row && ctx.me.row.phone) || '', diseases: [], right: '', emName: '', emPhone: '', village: '', house: '', lat: '', lng: '', relation: '', unit: '', code: '' }
   };
 
   const steps = () => S.role === 'elder' ? ['role', 'consent', 'info', 'loc', 'sum'] : ['role', 'consent', 'info', 'sum'];
@@ -27,8 +30,8 @@ window.OnjaiViews.register = function (container, ctx) {
 
   const VIEWS = {
     role: () => `<div class="stack">
-      <h1>คุณคือใคร</h1>
-      <p class="sub">เลือกบทบาทเพื่อให้เมนูด้านล่างปรับเหมาะกับการใช้งานของคุณ</p>
+      <h1>${addRole ? 'เพิ่มบทบาทใหม่ (เก็บข้อมูลเดิมไว้)' : 'คุณคือใคร'}</h1>
+      <p class="sub">${addRole ? 'ลงทะเบียนบทบาทใหม่เพิ่มเพียงครั้งเดียว หลังจากนี้สามารถกดสลับบทบาทไปมาได้ทันทีโดยไม่ต้องกรอกซ้ำค่ะ' : 'เลือกบทบาทเพื่อให้เมนูด้านล่างปรับเหมาะกับการใช้งานของคุณ'}</p>
       <button type="button" class="choice-btn" data-role="elder" aria-pressed="${S.role === 'elder'}"><b>ผู้สูงอายุ ใช้เอง</b><span>เช็กอินทุกวัน เตือนกินยา บันทึกความดัน ปุ่มขอความช่วยเหลือ</span></button>
       <button type="button" class="choice-btn carer" data-role="family" aria-pressed="${S.role === 'family'}"><b>ญาติหรือผู้ดูแลในบ้าน</b><span>ติดตามอาการ รับแจ้งเตือน และดูแผนการดูแลคนในครอบครัว</span></button>
       <button type="button" class="choice-btn carer" data-role="staff" aria-pressed="${S.role === 'staff'}"><b>อสม. / CG / เจ้าหน้าที่</b><span>ประเมิน CGA แผนที่ GIS บันทึกเยี่ยมบ้าน และดูแลผู้สูงอายุหลายราย</span></button>
@@ -114,6 +117,8 @@ window.OnjaiViews.register = function (container, ctx) {
       S.busy = false;
       if (!data.ok) { S.err = data.error || 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง'; return render(); }
       S.code = data.code; S.already = !!data.already; S.linkedCount = data.linkedCount || 0; S.step = 'done'; render();
+      try { localStorage.removeItem('suksungwai_boot_cache_v1'); } catch (e) {}
+      if (ctx.reloadMe) { try { await ctx.reloadMe(); } catch (e) {} }
       if (!DEMO && typeof liff !== 'undefined' && liff.isInClient()) {
         try { await liff.sendMessages([{ type: 'text', text: 'ลงทะเบียนเสร็จแล้ว' }]); } catch (e) {}
       }
@@ -163,8 +168,9 @@ window.OnjaiViews.register = function (container, ctx) {
     };
     const closeBtn = container.querySelector('#reg-close');
     if (closeBtn) closeBtn.onclick = () => {
+      if (addRole) { ctx.navigate(S.role === 'elder' ? 'hub' : 'carelinks', {}); return; }
       if (!DEMO && typeof liff !== 'undefined' && liff.isInClient()) liff.closeWindow();
-      else ctx.navigate(S.role === 'elder' ? 'meds' : 'carelinks');
+      else ctx.navigate(S.role === 'elder' ? 'hub' : 'carelinks');
     };
   }
 

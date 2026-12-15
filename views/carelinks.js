@@ -80,6 +80,15 @@ window.OnjaiViews.carelinks = function (container, ctx) {
           </div>`;
         }).join('') : '<div class="card"><p class="sub">ยังไม่มีผู้สูงอายุในความดูแล กรอกรหัส UJ-xxxx ด้านบนเพื่อเชื่อมต่อได้เลยค่ะ</p></div>'}
       </div>
+      <div class="role-switch-card">
+        <div style="font-family:'Prompt',sans-serif;font-weight:700;font-size:15.5px;color:var(--teal-d)">สลับบทบาทการใช้งาน (จำข้อมูลเดิมไว้ครบ)</div>
+        <div class="small">${(ctx.profiles && ctx.profiles.hasElder)
+          ? 'บัญชี LINE ของคุณมีข้อมูลผู้สูงอายุ (' + esc(ctx.profiles.elderCode || '') + ') อยู่แล้ว สลับไปมาได้ทันทีโดยไม่ต้องลงทะเบียนซ้ำค่ะ'
+          : 'ต้องการสลับไปใช้งานฝั่งผู้สูงอายุ? ลงทะเบียนเพิ่มครั้งเดียวแล้วสลับไปมาได้ตลอดโดยข้อมูล อสม./เจ้าหน้าที่ ไม่หายค่ะ'}</div>
+        ${(ctx.profiles && ctx.profiles.hasElder)
+          ? `<button type="button" class="btn btn-pri btn-full btn-sm" id="cl-sw-elder">สลับไปโหมดผู้สูงอายุ (${esc(ctx.profiles.elderCode || '')}) ทันที</button>`
+          : `<button type="button" class="btn btn-pri btn-full btn-sm" id="cl-add-elder">เพิ่มบทบาทผู้สูงอายุ (เก็บข้อมูล อสม. เดิมไว้)</button>`}
+      </div>
     </div>`;
 
     container.querySelector('#cl-add').onclick = async () => {
@@ -117,6 +126,17 @@ window.OnjaiViews.carelinks = function (container, ctx) {
     });
     const clClose = container.querySelector('#cl-close-log');
     if (clClose) clClose.onclick = () => { detailPid = ''; render(); };
+    const swElder = container.querySelector('#cl-sw-elder');
+    if (swElder) {
+      swElder.onclick = async () => {
+        swElder.disabled = true;
+        swElder.textContent = 'กำลังสลับบทบาท...';
+        const r = ctx.switchRole ? await ctx.switchRole('elder') : { ok: false };
+        if (!r || !r.ok) { isErr = true; msg = (r && r.error) || 'สลับบทบาทไม่สำเร็จ'; render(); }
+      };
+    }
+    const addElder = container.querySelector('#cl-add-elder');
+    if (addElder) addElder.onclick = () => ctx.navigate('register', { add_role: 'elder' });
   }
 
   render();
