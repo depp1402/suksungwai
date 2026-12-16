@@ -1,6 +1,6 @@
 /**
- * ประเมิน CGA รายคน (ADL Barthel, Mini-Cog, 2Q → 9Q, TUG พร้อมจับเวลา, MNA-SF)
- * คำนวณคะแนนอัตโนมัติ สร้างคำแนะนำแผนการดูแล และส่งการ์ด Flex ผลประเมินเข้าแชท
+ * ประเมิน CGA รายคน (ADL Barthel, Mini-Cog, 2Q → 9Q, TUG พร้อมจับเวลา, MNA-SF, Thai CV Risk Score 2.5 รามาธิบดี)
+ * คำนวณคะแนนอัตโนมัติ แจ้งผลทันทีหลังประเมินเสร็จ สร้างคำแนะนำแผนการดูแล และส่งการ์ด Flex เข้าแชท LINE
  */
 window.OnjaiViews = window.OnjaiViews || {};
 window.OnjaiViews.cga = function (container, ctx) {
@@ -45,10 +45,12 @@ window.OnjaiViews.cga = function (container, ctx) {
     { id: 'm6', q: '6. ดัชนีมวลกาย (BMI) หรือเส้นรอบวงน่อง', opts: [[0, 'BMI < 19 (หรือน่อง < 31 ซม.)'], [1, 'BMI 19–20.9'], [2, 'BMI 21–22.9'], [3, 'BMI ≥ 23 (หรือน่อง ≥ 31 ซม.)']] }
   ];
 
+  const ALL_TOOLS = ['ADL', 'Mini-Cog', '2Q', 'TUG', 'MNA-SF', 'Thai CV Risk'];
+
   let S = {
-    phase: 'select', // select | adl | memory | mood | tug | mna | review | done
+    phase: 'select', // select | adl | memory | mood | tug | mna | cvd | review | done
     pid: ctx.params.pid || (ctx.elders[0] && ctx.elders[0].person_id) || '',
-    selectedTools: ['ADL', 'Mini-Cog', '2Q', 'TUG', 'MNA-SF'],
+    selectedTools: ['ADL', 'Mini-Cog', '2Q', 'TUG', 'MNA-SF', 'Thai CV Risk'],
     adl: {},
     minicog: { recall: 3, clock: 2 },
     q2: { q2_1: 0, q2_2: 0 },
@@ -57,15 +59,166 @@ window.OnjaiViews.cga = function (container, ctx) {
     tugRunning: false,
     tugStart: 0,
     mna: {},
+    cvd: { mode: 'noblood', wcUnit: 'cm', age: '', sex: 0, sbp: '', dm: 0, smoke: 0, tc: '', wc: '', height: '', sbpEdited: false },
     autoCreatePlans: true,
     busy: false,
     err: '',
-    savedRes: null
+    savedRes: null,
+    lastCvdCalc: null
   };
   let timerHandle = null;
 
+  function stopTimer() {
+    if (timerHandle) { clearInterval(timerHandle); timerHandle = null; }
+    S.tugRunning = false;
+  }
+  if (ctx.onCleanup) ctx.onCleanup(stopTimer);
+
+  function prefillCvdFromElder(pid) {
+    const el = ctx.elders.find(e => e.person_id === pid);
+    if (!el) return;
+    const age = calcAge(el.dob);
+    S.cvd.age = age !== '' ? String(age) : '';
+    S.cvd.sex = String(el.gender || '').includes('ชาย') ? 1 : 0;
+    S.cvd.dm = String(el.diseases || '').includes('เบาหวาน') ? 1 : 0;
+    S.cvd.sbp = '';
+    S.cvd.sbpEdited = false;
+    // ดึงความดันตัวบนล่าสุดมาเติมให้อัตโนมัติ (ไม่บล็อกหน้าจอ)
+    call('getHealthLogs', { person_id: pid }).then(res => {
+      if (ctx.isStale && ctx.isStale()) return;
+      if (S.pid !== pid || S.cvd.sbpEdited) return;
+      if (res && res.ok && Array.isArray(res.logs)) {
+        const lastBp = res.logs.filter(l => l.type === 'bp').pop();
+        if (lastBp && lastBp.value) {
+          S.cvd.sbp = String(lastBp.value);
+          const inp = container.querySelector('#cvd-sbp');
+          if (inp && !inp.value) {
+            inp.value = S.cvd.sbp;
+            refreshCvdLiveBox();
+          }
+        }
+      }
+    }).catch(() => {});
+  }
+
+  /**
+   * สูตรคำนวณ Thai CV Risk Score 2.5 ตรงตามคณะแพทยศาสตร์โรงพยาบาลรามาธิบดี (scripts/formular.js)
+   * รองรับทั้ง 3 สูตรทางการ: (1) มีผลเลือด Total Cholesterol, (2) ไม่มีผลเลือด รอบเอว/ส่วนสูง (WHtR), (3) ไม่มีผลเลือด รอบเอวอย่างเดียว
+   */
+  function calcThaiCvRisk(c) {
+    const age = parseFloat(c.age) || 0;
+    const sex = Number(c.sex) ? 1 : 0;
+    const sbp = parseFloat(c.sbp) || 0;
+    const dm = Number(c.dm) ? 1 : 0;
+    const smoke = Number(c.smoke) ? 1 : 0;
+    const tc = c.mode === 'blood' ? (parseFloat(c.tc) || 0) : 0;
+    const rawWc = c.mode === 'noblood' ? (parseFloat(c.wc) || 0) : 0;
+    const wcCm = c.wcUnit === 'inch' ? (rawWc * 2.5) : rawWc;
+    const heightCm = c.mode === 'noblood' ? (parseFloat(c.height) || 0) : 0;
+    const whr = (wcCm > 0 && heightCm > 0) ? (wcCm / heightCm) : 0;
+
+    if (age < 1 || sbp < 70) return { valid: false, reason: 'กรุณากรอกอายุ (ปี) และความดันตัวบน SBP (≥ 70 mmHg)' };
+    if (c.mode === 'blood' && tc <= 0) return { valid: false, reason: 'กรุณากรอกค่า Total Cholesterol (mg/dL)' };
+    if (c.mode === 'noblood' && wcCm <= 0) return { valid: false, reason: 'กรุณาพิมพ์ค่ารอบเอวที่วัดได้ (' + (c.wcUnit === 'inch' ? 'นิ้ว' : 'ซม.') + ')' };
+
+    const surRoot = 0.964588;
+    let compareSbp = 120;
+    if (sex === 1 && age > 60) compareSbp = 132;
+    if (sex === 0 && age <= 60) compareSbp = 115;
+    if (sex === 0 && age > 60) compareSbp = 130;
+    const compareWhr = sex === 1 ? 0.58125 : 0.52667;
+    const compareWc = sex === 1 ? 93 : 79;
+
+    let fullScore = 0, predRisk = 0, cmpScore = 0, cmpRisk = 0, method = '';
+    if (tc > 0) {
+      method = 'สูตรมีผลเลือด (Total Cholesterol)';
+      fullScore = (0.08183 * age) + (0.39499 * sex) + (0.02084 * sbp) + (0.69974 * dm) + (0.00212 * tc) + (0.41916 * smoke);
+      predRisk = 1 - Math.pow(surRoot, Math.exp(fullScore - 7.04423));
+      cmpScore = (0.08183 * age) + (0.39499 * sex) + (0.02084 * compareSbp) + (0.00212 * 200);
+      cmpRisk = 1 - Math.pow(surRoot, Math.exp(cmpScore - 7.04423));
+    } else if (whr > 0) {
+      method = 'สูตรไม่มีผลเลือด (รอบเอว/ส่วนสูง · WHtR)';
+      fullScore = (0.079 * age) + (0.128 * sex) + (0.019350987 * sbp) + (0.58454 * dm) + (3.512566 * whr) + (0.459 * smoke);
+      predRisk = 1 - Math.pow(surRoot, Math.exp(fullScore - 7.712325));
+      cmpScore = (0.079 * age) + (0.128 * sex) + (0.019350987 * compareSbp) + (3.512566 * compareWhr);
+      cmpRisk = 1 - Math.pow(surRoot, Math.exp(cmpScore - 7.712325));
+    } else {
+      method = 'สูตรไม่มีผลเลือด (รอบเอวอย่างเดียว)';
+      fullScore = (0.08372 * age) + (0.05988 * sex) + (0.02034 * sbp) + (0.59953 * dm) + (0.01283 * wcCm) + (0.459 * smoke);
+      predRisk = 1 - Math.pow(surRoot, Math.exp(fullScore - 7.31047));
+      cmpScore = (0.08372 * age) + (0.05988 * sex) + (0.02034 * compareSbp) + (0.01283 * compareWc);
+      cmpRisk = 1 - Math.pow(surRoot, Math.exp(cmpScore - 7.31047));
+    }
+
+    const pct = Math.round(predRisk * 10000) / 100;
+    const pctDisplay = predRisk > 0.30 ? 'มากกว่า 30%' : pct.toFixed(2) + '%';
+    const ratio = cmpRisk > 0 ? (predRisk / cmpRisk) : 1;
+    let cmpText = 'ใกล้เคียงกับคนไทยเพศและอายุเดียวกันที่ไม่มีปัจจัยเสี่ยง';
+    if (ratio > 1.1) cmpText = 'สูงเป็น ' + ratio.toFixed(1) + ' เท่า ของคนไทยเพศและอายุเดียวกันที่ไม่มีปัจจัยเสี่ยง';
+    else if (ratio < 0.9) cmpText = 'ต่ำกว่าคนไทยเพศและอายุเดียวกัน (' + ratio.toFixed(1) + ' เท่า)';
+
+    let tier = 'เสี่ยงน้อย', cls = 'low', riskLevel = 'normal', pinPos = Math.min(24, (pct / 10) * 25);
+    let advice = 'ออกกำลังกายสม่ำเสมอ รับประทานผักผลไม้เป็นประจำ และตรวจสุขภาพประจำปี';
+    if (predRisk >= 0.10 && predRisk < 0.20) {
+      tier = 'เสี่ยงปานกลาง'; cls = 'mod'; riskLevel = 'warning'; pinPos = 25 + ((pct - 10) / 10) * 25;
+      advice = 'ออกกำลังกายสม่ำเสมอ ปรับอาหารลดเค็ม/หวาน/มัน และตรวจติดตามความดันและผลเลือดสม่ำเสมอ';
+    } else if (predRisk >= 0.20 && predRisk <= 0.30) {
+      tier = 'เสี่ยงสูง'; cls = 'high'; riskLevel = 'high'; pinPos = 50 + ((pct - 20) / 10) * 25;
+      advice = 'ควรปรึกษาแพทย์ที่ รพ.สต./รพช. เพื่อประเมินการรักษาและควบคุมปัจจัยเสี่ยงอย่างใกล้ชิด';
+    } else if (predRisk > 0.30) {
+      tier = 'เสี่ยงสูงมาก'; cls = 'vhigh'; riskLevel = 'high'; pinPos = 90;
+      advice = 'ต้องพบแพทย์เพื่อประเมินและรับการรักษาอย่างเร่งด่วน พร้อมคุมปัจจัยเสี่ยงทุกด้านอย่างเคร่งครัด';
+    }
+
+    const factors = [];
+    if (smoke === 1) factors.push('เลิกสูบบุหรี่');
+    if (dm === 1) factors.push('ควบคุมระดับน้ำตาลในเลือดให้อยู่ในเกณฑ์ปกติ');
+    if (sbp >= 140) factors.push('ควบคุมความดันโลหิตให้ต่ำกว่า 140/90 mmHg');
+    if (tc >= 220) factors.push('พบแพทย์เพื่อลดระดับคอเลสเตอรอลในเลือด');
+    if ((sex === 1 && wcCm >= 90) || (sex === 0 && wcCm >= 80)) factors.push('ลดรอบเอวและควบคุมน้ำหนักให้อยู่ในเกณฑ์');
+
+    return {
+      valid: true, pct, pctDisplay, tier, cls, riskLevel, pinPos, cmpText, advice, factors, method,
+      ageOver70: age > 70, age, sex, sbp, dm, smoke, tc, wcCm: Math.round(wcCm * 10) / 10, heightCm
+    };
+  }
+
+  function renderCvdResultBlock(res) {
+    if (!res || !res.valid) {
+      return `<div class="cvd-caution">${esc((res && res.reason) || 'กรอกข้อมูลด้านบนให้ครบเพื่อคำนวณความเสี่ยง 10 ปี')}</div>`;
+    }
+    return `<div class="stack-sm">
+      <div class="cvd-hero ${res.cls}">
+        <div style="font-size:13px;font-weight:600">โอกาสเสี่ยงเกิดโรคหัวใจและหลอดเลือดใน 10 ปี (Thai CV Risk)</div>
+        <div class="cvd-pct">${esc(res.pctDisplay)}</div>
+        <span class="cvd-badge">กลุ่ม${esc(res.tier)}</span>
+        <div class="cvd-gauge"><div class="cvd-pin" style="left:${res.pinPos}%"></div></div>
+        <div class="cvd-labels">
+          <span>&lt;10%<br>น้อย</span>
+          <span>10–19%<br>ปานกลาง</span>
+          <span>20–30%<br>สูง</span>
+          <span>&gt;30%<br>สูงมาก</span>
+        </div>
+        <div style="font-size:13.5px;margin-top:8px;font-weight:600">${esc(res.cmpText)}</div>
+        <div style="font-size:12px;opacity:0.85;margin-top:2px">${esc(res.method)}</div>
+      </div>
+      ${res.ageOver70 ? `<div class="cvd-caution"><b>หมายเหตุวิชาการ:</b> อายุ ${res.age} ปี เกินช่วง 35–70 ปีของกลุ่มตัวอย่าง EGAT (และไม่ใช้กับผู้ที่เคยเป็นโรคหัวใจ/หลอดเลือดสมอง/AF) ให้ใช้ประกอบการคัดกรองเบื้องต้นร่วมกับดุลยพินิจแพทย์ครับ</div>` : ''}
+      <div class="card stack-sm" style="padding:12px;text-align:left">
+        <b style="font-size:14.5px">คำแนะนำเฉพาะราย</b>
+        <div class="small" style="color:var(--ink)">${esc(res.advice)}</div>
+        ${res.factors.length ? `<div class="small" style="background:var(--teal-l);color:var(--teal-d);padding:8px 10px;border-radius:10px"><b>ปัจจัยเสี่ยงที่ควรปรับ:</b> ${esc(res.factors.join(' · '))}</div>` : ''}
+        <div class="small" style="text-align:right">อ้างอิง: Thai CV Risk Score 2.5 · คณะแพทยศาสตร์ รพ.รามาธิบดี ม.มหิดล</div>
+      </div>
+    </div>`;
+  }
+
+  function refreshCvdLiveBox() {
+    const box = container.querySelector('#cvd-live-box');
+    if (box) box.innerHTML = renderCvdResultBlock(calcThaiCvRisk(S.cvd));
+  }
+
   function toolFlow() {
-    const map = { 'ADL': 'adl', 'Mini-Cog': 'memory', '2Q': 'mood', 'TUG': 'tug', 'MNA-SF': 'mna' };
+    const map = { 'ADL': 'adl', 'Mini-Cog': 'memory', '2Q': 'mood', 'TUG': 'tug', 'MNA-SF': 'mna', 'Thai CV Risk': 'cvd' };
     return ['select', ...S.selectedTools.map(t => map[t]), 'review'];
   }
 
@@ -110,6 +263,30 @@ window.OnjaiViews.cga = function (container, ctx) {
       results.push({ tool: 'MNA-SF', score, result_label: label, risk_level: risk, answers: S.mna });
       if (score < 12) suggested.push({ problem: 'ปัญหาโภชนาการ (MNA-SF ' + score + '/14: ' + label + ')', goal: 'ได้รับพลังงานและโปรตีนเพียงพอ', activity: 'แนะนำเมนูโปรตีนสูงย่อยง่าย ตรวจสุขภาพช่องปาก และติดตามน้ำหนักทุกเดือน' });
     }
+    if (S.selectedTools.includes('Thai CV Risk')) {
+      const cv = calcThaiCvRisk(S.cvd);
+      if (cv.valid) {
+        S.lastCvdCalc = cv;
+        results.push({
+          tool: 'THAI_CVD',
+          score: cv.pct,
+          result_label: cv.pctDisplay + ' (' + cv.tier + ')',
+          risk_level: cv.riskLevel,
+          answers: {
+            mode: S.cvd.mode, method: cv.method, age: cv.age, sex: cv.sex, sbp: cv.sbp,
+            dm: cv.dm, smoke: cv.smoke, tc: cv.tc, wc_cm: cv.wcCm, height_cm: cv.heightCm,
+            pct_display: cv.pctDisplay, tier: cv.tier, cmp_text: cv.cmpText
+          }
+        });
+        if (cv.riskLevel !== 'normal' || cv.factors.length) {
+          suggested.push({
+            problem: 'ความเสี่ยงโรคหัวใจและหลอดเลือด 10 ปี: ' + cv.pctDisplay + ' (' + cv.tier + ')',
+            goal: 'ลดปัจจัยเสี่ยงและป้องกันโรคหลอดเลือดสมอง/หัวใจ',
+            activity: (cv.factors.length ? cv.factors.join(', ') + ' · ' : '') + cv.advice
+          });
+        }
+      }
+    }
     return { results, suggested };
   }
 
@@ -121,13 +298,22 @@ window.OnjaiViews.cga = function (container, ctx) {
 
     if (S.phase === 'done') {
       const r = S.savedRes || {};
+      const doneResults = S.savedResults || [];
       container.innerHTML = `<div class="done-box">
         <div class="done-circle" style="background:var(--indigo-l);color:var(--indigo)"><svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12l5 5 9-10"/></svg></div>
         <h1>บันทึกผล CGA เรียบร้อย</h1>
-        <p class="sub">${elder ? esc(elder.name) : esc(S.pid)}</p>
+        <p class="sub">${elder ? esc(elder.name) : esc(S.pid)} · ส่งการ์ดแจ้งผลเข้าแชท LINE ทันทีแล้ว</p>
         ${r.adl_group ? adlBadge(r.adl_group) : ''}
         <p class="small">นัดประเมินซ้ำครั้งถัดไป: ${thaiDate(r.next_due_date)}</p>
-        ${r.urgentMood ? '<div class="card-alert">พบความเสี่ยงด้านอารมณ์ (2Q/9Q) ระบบส่งแจ้งเตือนเจ้าหน้าที่ทันทีแล้ว</div>' : ''}
+        ${S.lastCvdCalc && S.lastCvdCalc.valid ? `<div style="width:100%;margin-top:8px">${renderCvdResultBlock(S.lastCvdCalc)}</div>` : ''}
+        ${doneResults.length ? `<div class="card" style="width:100%;padding:6px 14px;text-align:left;margin-top:6px">
+          ${doneResults.map(it => `<div class="kv-row">
+            <span>${esc(it.tool === 'THAI_CVD' ? 'Thai CV Risk' : it.tool)}</span>
+            <span class="badge ${it.risk_level === 'high' ? 'badge-high' : it.risk_level === 'warning' ? 'badge-warn' : 'badge-ok'}">${esc(it.result_label)}${it.tool === 'THAI_CVD' ? '' : ' (' + it.score + ')'}</span>
+          </div>`).join('')}
+        </div>` : ''}
+        ${r.urgentMood ? '<div class="card-alert" style="width:100%">พบความเสี่ยงด้านอารมณ์ (2Q/9Q) ระบบส่งแจ้งเตือนเจ้าหน้าที่ทันทีแล้ว</div>' : ''}
+        ${r.highCvd ? '<div class="card-alert" style="width:100%">ความเสี่ยง Thai CV Risk สูง (≥ 20%) แนะนำประสานพบแพทย์และติดตามความดันใกล้ชิด</div>' : ''}
         <div class="stack-sm" style="width:100%;margin-top:10px">
           <button type="button" class="btn btn-carer btn-full" id="cga-go-plan">เปิดแผนการดูแล</button>
           <button type="button" class="btn btn-sec btn-full" id="cga-go-gis">ดูหมุดอัปเดตบนแผนที่ GIS</button>
@@ -143,7 +329,7 @@ window.OnjaiViews.cga = function (container, ctx) {
     if (S.phase === 'select') {
       body = `<div class="stack">
         <h1>ประเมิน CGA รายคน</h1>
-        <p class="sub">เลือกผู้สูงอายุและเครื่องมือคัดกรองมาตรฐานกระทรวงสาธารณสุข</p>
+        <p class="sub">เลือกผู้สูงอายุและเครื่องมือคัดกรองมาตรฐาน (รวม Thai CV Risk Score รามาธิบดี)</p>
         <div class="field">
           <label for="cga-elder">ผู้สูงอายุที่ต้องการประเมิน</label>
           <select id="cga-elder">
@@ -152,11 +338,11 @@ window.OnjaiViews.cga = function (container, ctx) {
           </select>
         </div>
         <div class="field">
-          <span class="lbl">เลือกด้านที่จะประเมินรอบนี้</span>
+          <span class="lbl">เลือกด้านที่จะประเมินรอบนี้ (แตะเปิด/ปิดแต่ละด้านได้)</span>
           <div class="pills">
-            ${['ADL', 'Mini-Cog', '2Q', 'TUG', 'MNA-SF'].map(t => `<button type="button" class="pill carer" aria-pressed="${S.selectedTools.includes(t)}" data-tool="${t}">${t}</button>`).join('')}
+            ${ALL_TOOLS.map(t => `<button type="button" class="pill carer" aria-pressed="${S.selectedTools.includes(t)}" data-tool="${t}">${t}</button>`).join('')}
           </div>
-          <p class="small">ADL = กิจวัตรประจำวัน · Mini-Cog = ความจำ · 2Q/9Q = อารมณ์ · TUG = เสี่ยงหกล้ม · MNA-SF = โภชนาการ</p>
+          <p class="small">ADL = กิจวัตร · Mini-Cog = ความจำ · 2Q/9Q = อารมณ์ · TUG = เสี่ยงหกล้ม · MNA-SF = โภชนาการ · Thai CV Risk = เสี่ยงโรคหัวใจ/หลอดเลือด 10 ปี</p>
         </div>
       </div>`;
     } else if (S.phase === 'adl') {
@@ -227,6 +413,73 @@ window.OnjaiViews.cga = function (container, ctx) {
           <div class="pills">${it.opts.map(o => `<button type="button" class="pill carer" aria-pressed="${String(S.mna[it.id]) === String(o[0])}" data-mna="${it.id}" data-val="${o[0]}">${o[0]}: ${o[1]}</button>`).join('')}</div>
         </div>`).join('')}
       </div>`;
+    } else if (S.phase === 'cvd') {
+      const c = S.cvd;
+      body = `<div class="stack">
+        <h1>Thai CV Risk Score (รามาธิบดี)</h1>
+        <p class="sub">ประเมินโอกาสเกิดโรคหัวใจและหลอดเลือดใน 10 ปีข้างหน้า · ดึงอายุ เพศ เบาหวาน และความดันล่าสุดให้อัตโนมัติ</p>
+
+        <div class="card stack-sm">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+            <div class="field"><label for="cvd-age">อายุ (ปี) *</label><input id="cvd-age" type="number" inputmode="numeric" value="${esc(c.age)}" placeholder="เช่น 65"></div>
+            <div class="field"><label for="cvd-sbp">ความดันตัวบน SBP *</label><input id="cvd-sbp" type="number" inputmode="numeric" value="${esc(c.sbp)}" placeholder="เช่น 138"></div>
+          </div>
+
+          <div class="field">
+            <span class="lbl">เพศ</span>
+            <div class="pills">
+              <button type="button" class="pill carer" aria-pressed="${c.sex === 1}" data-cvd-sex="1">ชาย</button>
+              <button type="button" class="pill carer" aria-pressed="${c.sex === 0}" data-cvd-sex="0">หญิง</button>
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+            <div class="field">
+              <span class="lbl">เป็นเบาหวาน (DM)</span>
+              <div class="pills">
+                <button type="button" class="pill carer" aria-pressed="${c.dm === 0}" data-cvd-dm="0">ไม่เป็น</button>
+                <button type="button" class="pill carer" aria-pressed="${c.dm === 1}" data-cvd-dm="1">เป็น</button>
+              </div>
+            </div>
+            <div class="field">
+              <span class="lbl">สูบบุหรี่</span>
+              <div class="pills">
+                <button type="button" class="pill carer" aria-pressed="${c.smoke === 0}" data-cvd-smoke="0">ไม่สูบ</button>
+                <button type="button" class="pill carer" aria-pressed="${c.smoke === 1}" data-cvd-smoke="1">สูบอยู่</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <span class="lbl">วิธีคำนวณ (เลือกตามข้อมูลที่มีหน้างาน)</span>
+            <div class="seg-bar">
+              <button type="button" class="seg-pill ${c.mode === 'noblood' ? 'active' : ''}" data-cvd-mode="noblood">ไม่มีผลเลือด (รอบเอว)</button>
+              <button type="button" class="seg-pill ${c.mode === 'blood' ? 'active' : ''}" data-cvd-mode="blood">มีผลเลือด (ไขมันรวม)</button>
+            </div>
+          </div>
+
+          ${c.mode === 'blood' ? `
+            <div class="field">
+              <label for="cvd-tc">Total Cholesterol (mg/dL) *</label>
+              <input id="cvd-tc" type="number" inputmode="numeric" value="${esc(c.tc)}" placeholder="พิมพ์ค่าคอเลสเตอรอลรวม เช่น 215">
+            </div>
+          ` : `
+            <div class="field">
+              <div class="row-between" style="margin-bottom:4px">
+                <label for="cvd-wc" style="margin:0">รอบเอวที่วัดได้ (${c.wcUnit === 'inch' ? 'นิ้ว' : 'ซม.'}) *</label>
+                <button type="button" class="small" id="cvd-toggle-unit" style="color:var(--indigo);font-weight:700;background:none;border:0;cursor:pointer;padding:2px 0">สลับเป็นหน่วย${c.wcUnit === 'inch' ? 'เซนติเมตร (ซม.)' : 'นิ้ว'}</button>
+              </div>
+              <input id="cvd-wc" type="number" step="0.1" inputmode="decimal" value="${esc(c.wc)}" placeholder="${c.wcUnit === 'inch' ? 'พิมพ์รอบเอวที่วัดได้ เช่น 34' : 'พิมพ์รอบเอวที่วัดได้ เช่น 85'}">
+            </div>
+            <div class="field">
+              <label for="cvd-ht">ส่วนสูง (ซม. · เว้นว่างได้ถ้าไม่ได้วัด)</label>
+              <input id="cvd-ht" type="number" step="0.5" inputmode="decimal" value="${esc(c.height)}" placeholder="เช่น 158 (ถ้าไม่กรอกจะใช้สูตรรอบเอวอย่างเดียว)">
+            </div>
+          `}
+        </div>
+
+        <div id="cvd-live-box">${renderCvdResultBlock(calcThaiCvRisk(c))}</div>
+      </div>`;
     } else if (S.phase === 'review') {
       const { results, suggested } = computeResults();
       const age = elder ? calcAge(elder.dob) : '';
@@ -234,12 +487,13 @@ window.OnjaiViews.cga = function (container, ctx) {
         <h1>สรุปผลประเมิน CGA</h1>
         <div class="card-carer">
           <b>${elder ? esc(elder.name) : esc(S.pid)}${age ? ' (' + age + ' ปี)' : ''}</b>
-          <p class="small">${esc(S.pid)} · ผลประเมินจะถูกส่งเป็นการ์ด Flex เข้าแชท LINE และอัปเดตหมุดบนแผนที่ GIS อัตโนมัติ</p>
+          <p class="small">${esc(S.pid)} · กดบันทึกแล้วระบบจะแสดงผลทันที พร้อมส่งการ์ดแจ้งผลเข้าแชท LINE และอัปเดตแผนที่ GIS อัตโนมัติ</p>
         </div>
+        ${S.selectedTools.includes('Thai CV Risk') && S.lastCvdCalc && S.lastCvdCalc.valid ? renderCvdResultBlock(S.lastCvdCalc) : ''}
         <div class="card" style="padding:6px 16px">
           ${results.map(r => `<div class="kv-row">
-            <span>${esc(r.tool)}</span>
-            <span class="badge ${r.risk_level === 'high' ? 'badge-high' : r.risk_level === 'warning' ? 'badge-warn' : 'badge-ok'}">${esc(r.result_label)} (${r.score})</span>
+            <span>${esc(r.tool === 'THAI_CVD' ? 'Thai CV Risk' : r.tool)}</span>
+            <span class="badge ${r.risk_level === 'high' ? 'badge-high' : r.risk_level === 'warning' ? 'badge-warn' : 'badge-ok'}">${esc(r.result_label)}${r.tool === 'THAI_CVD' ? '' : ' (' + r.score + ')'}</span>
           </div>`).join('')}
         </div>
         ${suggested.length ? `<div class="card stack-sm">
@@ -258,17 +512,12 @@ window.OnjaiViews.cga = function (container, ctx) {
       ${S.err ? `<p class="err">${esc(S.err)}</p>` : ''}
       <div class="nav-row">
         ${stepIdx > 0 ? '<button type="button" class="btn btn-sec" id="cga-back">ย้อนกลับ</button>' : ''}
-        <button type="button" class="btn btn-carer" id="cga-next" ${S.busy ? 'disabled' : ''}>${S.busy ? 'กำลังบันทึก...' : S.phase === 'review' ? 'บันทึกผลและส่งการ์ดเข้าแชท' : 'ถัดไป'}</button>
+        <button type="button" class="btn btn-carer" id="cga-next" ${S.busy ? 'disabled' : ''}>${S.busy ? 'กำลังบันทึก...' : S.phase === 'review' ? 'บันทึกผลและส่งการ์ดแจ้งผล' : 'ถัดไป'}</button>
       </div>`;
 
     bind(flow, stepIdx);
     if (scrollToTop) window.scrollTo(0, 0);
     else window.scrollTo(0, prevScrollY);
-  }
-
-  function stopTimer() {
-    if (timerHandle) { clearInterval(timerHandle); timerHandle = null; }
-    S.tugRunning = false;
   }
 
   function setGroupPressed(attr, key, val) {
@@ -279,11 +528,11 @@ window.OnjaiViews.cga = function (container, ctx) {
 
   function bind(flow, stepIdx) {
     const sel = container.querySelector('#cga-elder');
-    if (sel) sel.onchange = () => { S.pid = sel.value; };
+    if (sel) sel.onchange = () => { S.pid = sel.value; prefillCvdFromElder(S.pid); };
     container.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => {
       const t = b.dataset.tool;
       if (S.selectedTools.includes(t)) S.selectedTools = S.selectedTools.filter(x => x !== t);
-      else S.selectedTools.push(t);
+      else S.selectedTools = ALL_TOOLS.filter(x => S.selectedTools.includes(x) || x === t);
       render(false);
     });
     container.querySelectorAll('[data-adl]').forEach(b => b.onclick = () => {
@@ -311,6 +560,50 @@ window.OnjaiViews.cga = function (container, ctx) {
       S.mna[b.dataset.mna] = Number(b.dataset.val);
       setGroupPressed('data-mna', b.dataset.mna, b.dataset.val);
     });
+
+    // Thai CV Risk handlers (live calc without scrolling!)
+    const cvdAge = container.querySelector('#cvd-age');
+    if (cvdAge) cvdAge.oninput = e => { S.cvd.age = e.target.value; refreshCvdLiveBox(); };
+    const cvdSbp = container.querySelector('#cvd-sbp');
+    if (cvdSbp) cvdSbp.oninput = e => { S.cvd.sbp = e.target.value; S.cvd.sbpEdited = true; refreshCvdLiveBox(); };
+    const cvdTc = container.querySelector('#cvd-tc');
+    if (cvdTc) cvdTc.oninput = e => { S.cvd.tc = e.target.value; refreshCvdLiveBox(); };
+    const cvdWc = container.querySelector('#cvd-wc');
+    if (cvdWc) cvdWc.oninput = e => { S.cvd.wc = e.target.value; refreshCvdLiveBox(); };
+    const cvdHt = container.querySelector('#cvd-ht');
+    if (cvdHt) cvdHt.oninput = e => { S.cvd.height = e.target.value; refreshCvdLiveBox(); };
+
+    container.querySelectorAll('[data-cvd-sex]').forEach(b => b.onclick = () => {
+      S.cvd.sex = Number(b.dataset.cvdSex);
+      container.querySelectorAll('[data-cvd-sex]').forEach(x => x.setAttribute('aria-pressed', String(Number(x.dataset.cvdSex) === S.cvd.sex)));
+      refreshCvdLiveBox();
+    });
+    container.querySelectorAll('[data-cvd-dm]').forEach(b => b.onclick = () => {
+      S.cvd.dm = Number(b.dataset.cvdDm);
+      container.querySelectorAll('[data-cvd-dm]').forEach(x => x.setAttribute('aria-pressed', String(Number(x.dataset.cvdDm) === S.cvd.dm)));
+      refreshCvdLiveBox();
+    });
+    container.querySelectorAll('[data-cvd-smoke]').forEach(b => b.onclick = () => {
+      S.cvd.smoke = Number(b.dataset.cvdSmoke);
+      container.querySelectorAll('[data-cvd-smoke]').forEach(x => x.setAttribute('aria-pressed', String(Number(x.dataset.cvdSmoke) === S.cvd.smoke)));
+      refreshCvdLiveBox();
+    });
+    container.querySelectorAll('[data-cvd-mode]').forEach(b => b.onclick = () => {
+      S.cvd.mode = b.dataset.cvdMode;
+      render(false);
+    });
+    const tu = container.querySelector('#cvd-toggle-unit');
+    if (tu) tu.onclick = () => {
+      const cur = parseFloat(S.cvd.wc);
+      if (S.cvd.wcUnit === 'cm') {
+        S.cvd.wcUnit = 'inch';
+        if (cur > 0) S.cvd.wc = String(Math.round((cur / 2.5) * 10) / 10);
+      } else {
+        S.cvd.wcUnit = 'cm';
+        if (cur > 0) S.cvd.wc = String(Math.round(cur * 2.5));
+      }
+      render(false);
+    };
 
     const tugBtn = container.querySelector('#tug-toggle');
     if (tugBtn) tugBtn.onclick = () => {
@@ -352,18 +645,26 @@ window.OnjaiViews.cga = function (container, ctx) {
       if (S.phase === 'mna' && MNA_ITEMS.some(it => S.mna[it.id] === undefined)) {
         S.err = 'กรุณาตอบให้ครบทั้ง 6 ข้อ'; return render(false);
       }
+      if (S.phase === 'cvd') {
+        const cv = calcThaiCvRisk(S.cvd);
+        if (!cv.valid) { S.err = cv.reason; return render(false); }
+        S.lastCvdCalc = cv;
+      }
       if (S.phase === 'review') {
         S.busy = true; S.err = ''; render(false);
         const { results, suggested } = computeResults();
         const res = await call('submitCga', { person_id: S.pid, results, autoCreatePlans: S.autoCreatePlans, suggestedPlans: suggested });
         S.busy = false;
         if (!res.ok) { S.err = res.error || 'บันทึกไม่สำเร็จ'; return render(false); }
-        S.savedRes = res; S.phase = 'done';
+        S.savedRes = res;
+        S.savedResults = results;
+        S.phase = 'done';
         return render(true);
       }
       S.err = ''; S.phase = flow[stepIdx + 1]; render(true);
     };
   }
 
+  if (S.pid) prefillCvdFromElder(S.pid);
   render(true);
 };
