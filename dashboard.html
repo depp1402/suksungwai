@@ -75,8 +75,8 @@
   function exportCsv(deidentified) {
     const list = filteredPersons();
     const headers = deidentified
-      ? ['person_id', 'age', 'gender', 'village', 'diseases', 'right', 'adl_score', 'adl_group', 'next_cga_date', 'overdue_cga', 'open_plans', 'med_pct_7d', 'latest_bp', 'today_steps', 'avg7_steps', 'ons4_life_sat', 'ons4_worthwhile', 'ons4_happy', 'ons4_anxiety', 'learning_opened', 'learning_completed', 'learning_help', 'last_checkin_val']
-      : ['person_id', 'name', 'age', 'gender', 'phone', 'village', 'house', 'lat', 'lng', 'diseases', 'right', 'adl_score', 'adl_group', 'next_cga_date', 'overdue_cga', 'open_plans', 'med_pct_7d', 'latest_bp', 'today_steps', 'avg7_steps', 'ons4_life_sat', 'ons4_worthwhile', 'ons4_happy', 'ons4_anxiety', 'learning_opened', 'learning_completed', 'learning_help', 'last_checkin_at', 'last_checkin_val'];
+      ? ['person_id', 'age', 'gender', 'village', 'diseases', 'right', 'adl_score', 'adl_group', 'thai_cv_risk', 'next_cga_date', 'overdue_cga', 'open_plans', 'med_pct_7d', 'latest_bp', 'today_steps', 'avg7_steps', 'ons4_life_sat', 'ons4_worthwhile', 'ons4_happy', 'ons4_anxiety', 'learning_opened', 'learning_completed', 'learning_help', 'last_checkin_val']
+      : ['person_id', 'name', 'age', 'gender', 'phone', 'village', 'house', 'lat', 'lng', 'diseases', 'right', 'adl_score', 'adl_group', 'thai_cv_risk', 'next_cga_date', 'overdue_cga', 'open_plans', 'med_pct_7d', 'latest_bp', 'today_steps', 'avg7_steps', 'ons4_life_sat', 'ons4_worthwhile', 'ons4_happy', 'ons4_anxiety', 'learning_opened', 'learning_completed', 'learning_help', 'last_checkin_at', 'last_checkin_val'];
     const csvRows = [headers.join(',')];
     list.forEach(p => {
       const rowObj = Object.assign({}, p, { age: calcAge(p.dob) });
@@ -333,7 +333,7 @@
           <div class="card stack-sm">
             <h3>ผลประเมิน CGA ล่าสุด (${assess.length})</h3>
             ${assess.length ? assess.slice(0, 6).map(a => `<div class="kv-row">
-              <div><b>${esc(a.tool)}</b> · คะแนน ${esc(a.score)}<br><span class="small">${esc(a.result_label)} (${esc(thaiDate(a.date))})</span></div>
+              <div><b>${esc(a.tool === 'THAI_CVD' ? 'Thai CV Risk (รามาธิบดี)' : a.tool)}</b>${a.tool === 'THAI_CVD' ? '' : ' · คะแนน ' + esc(a.score)}<br><span class="small">${esc(a.result_label)} (${esc(thaiDate(a.date))})</span></div>
               <span class="badge ${a.risk_level === 'high' ? 'badge-bed' : a.risk_level === 'warning' ? 'badge-warn' : 'badge-ok'}">${esc(a.risk_level || 'ปกติ')}</span>
             </div>`).join('') : '<p class="small">ยังไม่มีผลประเมิน CGA</p>'}
           </div>
@@ -349,6 +349,10 @@
               <h2>คุณ${esc(p.name)}</h2>
               <span class="id-pill">${esc(p.person_id)}</span>
               ${adlBadge(p.adl_group, p.adl_score)}
+              ${(function () {
+                const cv = (d.assessments || []).find(a => a.tool === 'THAI_CVD');
+                return cv ? `<span class="badge ${cv.risk_level === 'high' ? 'badge-bed' : cv.risk_level === 'warning' ? 'badge-gold' : 'badge-ok'}">CVD: ${esc(cv.result_label)}</span>` : '';
+              })()}
             </div>
             <div class="small" style="margin-top:4px">
               อายุ ${calcAge(p.dob) || '-'} ปี · ${esc(p.village || '-')} ${esc(p.house || '')} · โรคประจำตัว: ${esc(p.diseases || '-')}

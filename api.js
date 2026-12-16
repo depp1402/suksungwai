@@ -265,7 +265,7 @@
     if (action === 'submitCga') {
       const pid = payload.person_id;
       const due = addDays(180);
-      let adlGroup = null, urgentMood = false;
+      let adlGroup = null, urgentMood = false, highCvd = false;
       (payload.results || []).forEach(r => {
         db.assessments.push({ assessment_id: 'AS-' + (db.assessments.length + 1), person_id: pid, date: today, assessor_id: me.code, tool: r.tool, score: r.score, result_label: r.result_label, risk_level: r.risk_level, next_due_date: due });
         if (r.tool === 'ADL') {
@@ -274,6 +274,7 @@
           if (p) { p.adl_score = r.score; p.adl_group = adlGroup; p.next_cga_date = due; }
         }
         if ((r.tool === '2Q' && r.score >= 1) || (r.tool === '9Q' && r.score >= 7)) urgentMood = true;
+        if (r.tool === 'THAI_CVD' && r.risk_level === 'high') highCvd = true;
       });
       if (payload.autoCreatePlans && Array.isArray(payload.suggestedPlans)) {
         payload.suggestedPlans.forEach(pl => {
@@ -281,7 +282,7 @@
         });
       }
       saveDB(db);
-      return { ok: true, adl_group: adlGroup, next_due_date: due, urgentMood };
+      return { ok: true, adl_group: adlGroup, next_due_date: due, urgentMood, highCvd };
     }
     if (action === 'getAssessments') {
       return { ok: true, assessments: db.assessments.filter(x => x.person_id === payload.person_id) };
@@ -482,14 +483,17 @@
         const pMeds = (db.medications || []).filter(m => m.person_id === p.person_id);
         const pMedLogs7 = (db.med_logs || []).filter(ml => ml.person_id === p.person_id && ml.date >= min7d && ml.status === 'taken');
         const medPct7 = pMeds.length ? Math.min(100, Math.round((pMedLogs7.length / (pMeds.length * 7)) * 100)) : null;
+        const pAssess = db.assessments.filter(a => a.person_id === p.person_id);
+        const lastCvd = pAssess.filter(a => a.tool === 'THAI_CVD').pop();
         return Object.assign({}, p, {
           overdue_cga: overdue,
+          thai_cv_risk: lastCvd ? lastCvd.result_label : '',
           last_checkin_at: last ? last.datetime : '',
           last_checkin_val: last ? last.value : 'ยังไม่เคยเช็กอิน',
           latest_bp: lastBp ? (lastBp.value + (lastBp.value2 ? '/' + lastBp.value2 : '')) : '',
           med_count: pMeds.length,
           med_pct_7d: medPct7,
-          assessment_count: db.assessments.filter(a => a.person_id === p.person_id).length,
+          assessment_count: pAssess.length,
           open_plans: openPlans,
           learning_opened: new Set(lls.map(l => l.content_id)).size,
           learning_completed: new Set(lls.filter(l => l.status === 'completed').map(l => l.content_id)).size,
